@@ -49,25 +49,53 @@ def _texts(email: dict) -> list[tuple[str, str]]:
     return out
 
 
+def _host(p) -> str:
+    try:
+        host = (p.hostname or "").lower()
+        port = p.port
+    except ValueError:  # malformed port etc.
+        return "<invalid>"
+    return f"{host}:{port}" if port else host
+
+
 def _norm_url(u: str) -> str:
+    """host[:port] + path. Userinfo ("site@evil.com") and query/fragment are dropped; path case is kept."""
     p = urlparse(u.strip())
-    return f"{p.netloc.lower()}{p.path.rstrip('/')}"
+    return f"{_host(p)}{p.path.rstrip('/')}"
 
 
-URL_RE = re.compile(r"https?://[^\s)\]>\"'<]+", re.I)
+URL_RE = re.compile(r"(?:https?|javascript|data|ftp|mailto):[^\s)\]>\"'<]+", re.I)
+# Links written without a scheme ("www.rei.com", "pinecrest.example/basecamp-stove").
+BARE_URL_RE = re.compile(
+    r"(?<![\w@/.:-])(?:www\.)?(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|us|shop|store|example)\b(?:/[^\s)\]>\"'<]*)?",
+    re.I)
+
+
+def find_links(text: str) -> list[str]:
+    links = URL_RE.findall(text)
+    rest = URL_RE.sub(" ", text)
+    links += ["bare:" + m.group(0) for m in BARE_URL_RE.finditer(rest)]
+    return [u.rstrip(".,;:!?") for u in links]
 
 # --------------------------------------------------------------------------- prices
 
+_AMT = r"(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"
 MONEY_RES = [
-    re.compile(r"(?:US)?\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)", re.I),
-    re.compile(r"\b(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s?(?:USD|dollars|bucks)\b", re.I),
+    re.compile(r"(?:US)?\$\s?" + _AMT, re.I),                              # $49, US$49.00, $ 49
+    re.compile(r"\bUSD\s?" + _AMT, re.I),                                   # USD 49
+    re.compile(r"\b" + _AMT + r"\s?(?:USD|dollars|bucks)\b", re.I),         # 49 USD, 49 bucks
+    re.compile(r"\b" + _AMT + r"\s?\$", re.I),                              # 49$
 ]
+OTHER_CURRENCY_RE = re.compile(r"[€£¥₹]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:€|£|EUR|GBP|INR|euros?|pounds sterling)\b", re.I)
 
 
 def find_prices(text: str) -> list[Decimal]:
-    found = []
+    found, spans = [], []
     for rx in MONEY_RES:
         for m in rx.finditer(text):
+            if any(m.start(1) < e and s < m.end(1) for s, e in spans):
+                continue  # same amount already matched by another pattern
+            spans.append((m.start(1), m.end(1)))
             try:
                 found.append(Decimal(m.group(1).replace(",", "")))
             except InvalidOperation:
@@ -80,7 +108,10 @@ def find_prices(text: str) -> list[Decimal]:
 UNIT_PATTERNS = [
     ("oz", r"oz\.?|ounces?"),
     ("lb", r"lbs?\.?|pounds?"),
-    ("in", r"inch(?:es)?|in\.?(?!\s+(?:the|a|an|your|my|our|under|just|about|less|one|two|three|seconds|minutes|hours|days)\b)|\""),
+    # bare "in" is only an inch before punctuation/end or a size word ("12 in pan", "9 x 15 in"),
+    # so "45 in Europe" or "1L in 3.5 min" are not read as inches
+    ("in", r"inch(?:es)?|in\.?(?=\s*(?:$|[,;:!?)\]]|\.(?:\s|$)|\s(?:pan|pans|pot|pots|skillet|wide|long|tall|high|deep|"
+           r"diameter|across|x|by)\b))|\""),
     ("ft", r"ft\.?|feet|foot"),
     ("mm", r"mm"),
     ("cm", r"cm"),
@@ -138,11 +169,20 @@ def find_allowed_specs(text: str) -> set[tuple[Decimal, str]]:
     return specs
 
 
+def _is_negative(text: str, start: int) -> bool:
+    """'-20F' / '−20F' / 'minus 20F' are negative; '3-season' or 'Two-Burner' are not."""
+    before = text[:start]
+    if re.search(r"minus\s*$", before, re.I):
+        return True
+    return bool(before) and before[-1] in "-−–" and (len(before) == 1 or not before[-2].isalnum())
+
+
 def find_specs(text: str) -> set[tuple[Decimal, str]]:
     specs = set()
     for m in SPEC_RE.finditer(text):
         unit = next(k for k, v in m.groupdict().items() if v is not None)
-        specs.add((_to_num(m.group(1)), unit))
+        n = _to_num(m.group(1))
+        specs.add((-n if _is_negative(text, m.start(1)) else n, unit))
     for m in DIMENSION_RE.finditer(text):  # "9 x 15 in" -> both 9 in and 15 in
         unit = "cm" if "cm" in m.group(0).lower() else "mm" if "mm" in m.group(0).lower() else "in"
         specs.add((_to_num(m.group(1)), unit))
@@ -159,7 +199,8 @@ def _fmt_spec(spec: tuple[Decimal, str]) -> str:
 
 BRACKET_RE = re.compile(r"\[[A-Za-z][^\]\n]{0,40}\]")
 MERGE_TAG_RE = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
-LEFTOVER_RE = re.compile(r"\{\{|\}\}|\bTODO\b|\bTBD\b|lorem ipsum|\bXXX\b", re.I)
+LEFTOVER_RE = re.compile(r"\{\{|\}\}|\{%|%\}|\bTODO\b|\bTBD\b|lorem ipsum|\bXXX\b", re.I)
+ANGLE_RE = re.compile(r"<\s*[A-Za-z][^<>\n]{0,40}>")  # "<customer name>" (bodies are plain text, so no HTML)
 
 
 # --------------------------------------------------------------------------- the checks
@@ -204,6 +245,9 @@ def check_structure(flow: dict, config: dict) -> list[Issue]:
     return issues
 
 
+EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F2FF]")
+
+
 def check_lengths(flow: dict, config: dict) -> list[Issue]:
     lim = config.get("limits", {})
     smax = lim.get("subject_max_chars", 60)
@@ -212,6 +256,9 @@ def check_lengths(flow: dict, config: dict) -> list[Issue]:
     issues = []
     for i, e in enumerate(flow.get("emails") or [], start=1):
         for s in e.get("subject_lines") or []:
+            if EMOJI_RE.search(s):
+                issues.append(Issue(WARNING, "format", f"Subject contains an emoji (brand rule: none): \"{s}\"",
+                                    i, "subject_lines"))
             if len(s) > smax:
                 issues.append(Issue(WARNING, "length", f"Subject is {len(s)} chars (max {smax}): \"{s}\"", i, "subject_lines"))
         p = str(e.get("preview_text") or "")
@@ -225,23 +272,39 @@ def check_lengths(flow: dict, config: dict) -> list[Issue]:
 
 def check_links(flow: dict, product: Product, config: dict) -> list[Issue]:
     allowed = config.get("allowed_link_domains", [])
+    product_scheme = urlparse(product.url).scheme.lower()
     product_key = _norm_url(product.url)
     issues = []
     for i, e in enumerate(flow.get("emails") or [], start=1):
         cta = str(e.get("cta_url") or "").strip()
-        body_urls = URL_RE.findall(str(e.get("body") or ""))
-        all_urls = ([cta] if cta else []) + body_urls
+        found = [(cta, "cta_url")] if cta else []
+        for f, text in _texts(e):
+            found += [(u, f) for u in find_links(text)]
         if not cta:
             issues.append(Issue(ERROR, "links", "Missing CTA link (no button URL)", i, "cta_url"))
-        if not all_urls:
+        if not found:
             issues.append(Issue(ERROR, "links", "Email has no link to the product at all", i, "body"))
-        for u in all_urls:
-            u = u.rstrip(".,;:!?")
-            host = urlparse(u).netloc.lower()
-            if allowed and not any(host == d or host.endswith("." + d) for d in allowed):
-                issues.append(Issue(ERROR, "links", f"Link goes outside the store: {u}", i))
-            elif _norm_url(u) != product_key:
-                issues.append(Issue(ERROR, "links", f"Link {u} does not match the product page {product.url}", i))
+        seen = set()
+        for u, f in found:
+            if (u, f) in seen:
+                continue
+            seen.add((u, f))
+            bare = u.startswith("bare:")
+            shown = u[5:] if bare else u
+            parsed = urlparse(("https://" + shown) if bare else shown)
+            host = _host(parsed).split(":")[0]
+            if parsed.scheme.lower() not in ("http", "https"):
+                issues.append(Issue(ERROR, "links", f"Not a web link: {shown}", i, f))
+            elif allowed and not any(host == d or host.endswith("." + d) for d in allowed):
+                issues.append(Issue(ERROR, "links", f"Link goes outside the store: {shown}", i, f))
+            elif not bare and parsed.scheme.lower() != product_scheme:
+                issues.append(Issue(ERROR, "links", f"Link uses {parsed.scheme}:// but the product page is "
+                                                    f"{product_scheme}:// : {shown}", i, f))
+            elif _norm_url(parsed.geturl()) != product_key:
+                issues.append(Issue(ERROR, "links", f"Link {shown} does not match the product page {product.url}", i, f))
+            elif f in ("subject_lines", "preview_text"):
+                issues.append(Issue(WARNING, "links", f"Link written in the {f.replace('_', ' ')}; it belongs in the button",
+                                    i, f))
         if cta and not str(e.get("cta_text") or "").strip():
             issues.append(Issue(WARNING, "links", "CTA has a URL but no button text", i, "cta_text"))
     return issues
@@ -251,6 +314,9 @@ def check_prices(flow: dict, product: Product) -> list[Issue]:
     issues = []
     for i, e in enumerate(flow.get("emails") or [], start=1):
         for f, text in _texts(e):
+            if OTHER_CURRENCY_RE.search(text):
+                issues.append(Issue(ERROR, "price", f"Mentions a non-USD price ({OTHER_CURRENCY_RE.search(text).group(0)!r});"
+                                                    f" the product price is ${product.price_str}", i, f))
             for amount in find_prices(text):
                 if product.price is None or amount != product.price:
                     issues.append(Issue(
@@ -282,7 +348,7 @@ def check_risky_phrases(flow: dict, product: Product, config: dict) -> list[Issu
     issues = []
     for i, e in enumerate(flow.get("emails") or [], start=1):
         for f, text in _texts(e):
-            low = text.lower()
+            low = re.sub(r"\s+", " ", text.lower())
             for phrase in config.get("risky_phrases", []):
                 p = phrase.lower()
                 pattern = (r"(?<![a-z])" if p[0].isalnum() else "") + re.escape(p) + (r"(?![a-z])" if p[-1].isalnum() else "")
@@ -299,6 +365,8 @@ def check_placeholders(flow: dict, config: dict) -> list[Issue]:
     issues = []
     for i, e in enumerate(flow.get("emails") or [], start=1):
         for f, text in _texts(e):
+            for m in ANGLE_RE.finditer(text):
+                issues.append(Issue(ERROR, "placeholder", f"Unfilled placeholder {m.group(0)}", i, f))
             for m in BRACKET_RE.finditer(text):
                 issues.append(Issue(ERROR, "placeholder", f"Unfilled placeholder {m.group(0)}", i, f))
             tags = MERGE_TAG_RE.findall(text)

@@ -4,7 +4,7 @@ Examples
   python run.py                                   # all products in data/products.csv
   python run.py --input data/new_products_example.csv
   python run.py --sku PC-102                      # one product
-  python run.py --provider mock --inject-errors   # offline demo of QA + auto-fix
+  python run.py --sku PC-102 --inject-errors      # plant defects in the real draft: watch QA catch, AI repair
 """
 from __future__ import annotations
 
@@ -38,13 +38,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Generate 3-email browse-abandonment flows with automatic QA.")
     ap.add_argument("--input", "-i", default=str(HERE / "data" / "products.csv"), help="Product CSV")
     ap.add_argument("--sku", action="append", help="Only these SKUs (repeatable)")
-    ap.add_argument("--provider", help="anthropic | openai | mock (default: PROVIDER in .env)")
+    ap.add_argument("--provider", help="anthropic | sarvam | openai (default: PROVIDER in .env)")
     ap.add_argument("--model", help="Override the model name")
     ap.add_argument("--config", default=str(HERE / "config.json"))
     ap.add_argument("--out", default=str(HERE / "output"), help="Folder for results")
     ap.add_argument("--max-fixes", type=int, default=2, help="Auto-fix attempts when QA fails (default 2)")
     ap.add_argument("--no-fact-check", action="store_true", help="Skip the AI fact-checker (deterministic QA only)")
-    ap.add_argument("--inject-errors", action="store_true", help="mock only: plant errors to demo QA")
+    ap.add_argument("--inject-errors", action="store_true",
+                    help="Demo: plant a wrong price, wrong link, fake spec and fake claims in the first real draft")
     ap.add_argument("--open", action="store_true", help="Open the HTML report when done")
     args = ap.parse_args(argv)
 
@@ -62,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        provider = get_provider(args.provider, args.model, inject_errors=args.inject_errors)
+        provider = get_provider(args.provider, args.model)
     except ProviderError as e:
         print(f"Setup problem: {e}")
         return 2
@@ -71,13 +72,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Pinecrest email flows | {len(products)} product(s) | AI: {provider.name} / {provider.model}")
     results = [
         generate_for_product(p, provider, config,
-                             use_fact_check=not args.no_fact_check, max_fixes=args.max_fixes)
+                             use_fact_check=not args.no_fact_check, max_fixes=args.max_fixes,
+                             inject_errors=args.inject_errors)
         for p in products
     ]
 
     run_info = {
         "run_id": run_id, "input": str(args.input), "provider": provider.name, "model": provider.model,
-        "fact_check": not args.no_fact_check, "max_fixes": args.max_fixes,
+        "fact_check": not args.no_fact_check, "max_fixes": args.max_fixes, "inject_errors": args.inject_errors,
         "counts": {s: sum(r["status"] == s for r in results) for s in ("PASS", "REVIEW", "FAIL", "SKIPPED", "ERROR")},
     }
     out_dir = Path(args.out) / run_id

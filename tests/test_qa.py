@@ -8,7 +8,7 @@ import pytest
 from pinecrest_email import qa
 from pinecrest_email.generator import generate_for_product
 from pinecrest_email.loader import Product, load_products
-from pinecrest_email.providers import MockProvider
+from tests.fakes import FakeProvider
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
@@ -213,14 +213,14 @@ def test_loader_flags_bad_rows():
 # ---------------------------------------------------------------- end to end (offline)
 
 @pytest.mark.parametrize("sku_index", range(5))
-def test_mock_end_to_end_clean(sku_index):
+def test_fake_end_to_end_clean(sku_index):
     p = load_products(ROOT / "data" / "products.csv")[sku_index]
-    r = generate_for_product(p, MockProvider(), CONFIG, log=lambda *_: None)
+    r = generate_for_product(p, FakeProvider(), CONFIG, log=lambda *_: None)
     assert r["status"] == "PASS", [i.message for i in r["issues"]]
 
 
-def test_mock_injected_errors_are_caught_then_fixed():
-    r = generate_for_product(STOVE, MockProvider(inject_errors=True), CONFIG, log=lambda *_: None)
+def test_fake_injected_errors_are_caught_then_fixed():
+    r = generate_for_product(STOVE, FakeProvider(inject_errors=True), CONFIG, log=lambda *_: None)
     first = r["attempts"][0]
     assert first["status"] == "FAIL"
     found = {i["check"] for i in first["issues"]}
@@ -228,8 +228,8 @@ def test_mock_injected_errors_are_caught_then_fixed():
     assert r["status"] == "PASS" and len(r["attempts"]) == 2
 
 
-def test_mock_injected_errors_stay_failed_without_autofix():
-    r = generate_for_product(STOVE, MockProvider(inject_errors=True), CONFIG, max_fixes=0, log=lambda *_: None)
+def test_fake_injected_errors_stay_failed_without_autofix():
+    r = generate_for_product(STOVE, FakeProvider(inject_errors=True), CONFIG, max_fixes=0, log=lambda *_: None)
     assert r["status"] == "FAIL" and len(r["attempts"]) == 1
 
 
@@ -256,14 +256,14 @@ def test_tiny_body_is_error():
 
 
 def test_keeps_best_draft_when_autofix_makes_it_worse():
-    class Flaky(MockProvider):
+    class Flaky(FakeProvider):
         n = 0
 
         def complete_json(self, system, user, schema, tool_name):
             if tool_name == "submit_fact_check":
                 return {"findings": []}
             Flaky.n += 1
-            flow = MockProvider._flow(STOVE.as_prompt_dict(), broken=False)
+            flow = FakeProvider._flow(STOVE.as_prompt_dict(), broken=False)
             if Flaky.n == 1:
                 flow["emails"][0]["cta_url"] = ""          # draft 1: 1 error
             else:
@@ -287,14 +287,14 @@ def test_normalize_survives_odd_model_shapes():
 
 
 def test_malformed_draft_never_beats_complete_draft():
-    class OneEmailFirst(MockProvider):
+    class OneEmailFirst(FakeProvider):
         n = 0
 
         def complete_json(self, system, user, schema, tool_name):
             if tool_name == "submit_fact_check":
                 return {"findings": []}
             OneEmailFirst.n += 1
-            flow = MockProvider._flow(STOVE.as_prompt_dict(), broken=False)
+            flow = FakeProvider._flow(STOVE.as_prompt_dict(), broken=False)
             if OneEmailFirst.n == 1:
                 flow["emails"] = flow["emails"][:1]       # 1 structure error, but unusable
             else:

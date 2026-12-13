@@ -33,12 +33,15 @@ python run.py --open
 
 On Windows you can **double-click `run.bat`** instead, or **drag any CSV onto `run.bat`**.
 
-### No API key? Try it offline
+The workflow is **online only**: every run uses a real AI model (there is no offline or template mode).
+
+### Prove the QA works on real output
 ```bash
-python run.py --provider mock                     # pipeline + QA with template copy
-python run.py --provider mock --inject-errors     # plants a wrong price, wrong link and a "waterproof" claim:
-                                                  # watch QA catch them and the auto-fix repair them
+python run.py --sku PC-102 --inject-errors --open
 ```
+This lets the AI write a real draft, then plants 5 known defects in it: an unknown merge tag, a wrong price, a
+button link to another website, an invented "1 oz" spec, and "waterproof / free shipping" claims. The log and the
+report show which QA check caught each one (expected 5/5), then the real AI repairs the draft.
 
 ### Other options
 | Command | What it does |
@@ -128,18 +131,31 @@ config.json            brand + rules            .env        provider + API key (
 pinecrest_email/
   loader.py            CSV -> validated products
   prompts.py           writer + fact-checker prompts, JSON schemas
-  providers.py         Claude (tool-use JSON) | Sarvam / OpenAI / Groq / Ollama (OpenAI-compatible) | offline mock
+  providers.py         Claude (tool-use JSON) | Sarvam / OpenAI / Groq / Ollama (OpenAI-compatible)
+  defects.py           plants known defects in a real draft for the --inject-errors demo
   generator.py         write -> QA -> fact-check -> auto-fix loop
   qa.py                all deterministic QA rules
   report.py            HTML / Markdown / JSON / CSV outputs
-tests/                 58 tests: every QA rule, loader, providers (fake clients), auto-fix logic, offline end-to-end
+tests/                 202 tests: 190 fast tests + 12 live tests against the real AI (see Tests)
 ```
 
 ## Tests
 ```bash
-pip install pytest
-python -m pytest -q
+pip install -r requirements-dev.txt
+python -m pytest              # everything: 190 fast tests, then 12 live tests that call the AI in .env
+python -m pytest -m "not live"   # fast tests only (no network, ~15 s)
+python -m pytest -m live         # live tests only (~2 min, a few cents)
 ```
+Live tests are skipped, and listed as skipped, when `.env` has no working key.
+
+| Suite | What it proves |
+|---|---|
+| `test_defect_matrix.py` | **60 planted defects**, one per case: wrong or spoofed links (`pinecrest.example.evil.com`, `user@host`, homoglyph, `http://`, `javascript:`, bare domains), prices in every format (`USD 45`, `45$`, `€45`, `$ 39`), rounded, converted or negative specs, template leftovers (`{% %}`, `<name>`, `{{ FIRST_NAME }}`). Each must be caught by the right check, at the right severity, in the right email, with no unrelated check firing. 17 legitimate variants (UTM links, `$49`, `3.10 oz`, `1 liter`…) must **not** be flagged. |
+| `test_hardening.py` | **Property-based fuzzing** (Hypothesis, 300 random cases each): no model output can crash QA; every non-matching price is caught; the real price in any format never is; HTML is always escaped. **Hostile files**: unquoted commas, BOM, ANSI encoding, `1e3`/`NaN`/`49.999` prices, duplicate SKUs, `http://`, spoofed product URLs. **Security**: a SKU like `../../x` can't write outside the output folder; `javascript:` links are never rendered as clickable; `summary.csv` is safe from spreadsheet formula injection. **CLI contract**: exit codes 0/1/2 and outputs. **Failure modes**: network errors mid-run, fact-checker outage, garbage AI output. |
+| `test_qa.py`, `test_providers.py` | Unit tests for each rule, the loader, provider parsing and retries, best-draft selection. |
+| `test_live.py` | **Real AI.** Output contract, all 7 valid products end to end, an **independent oracle** (written without `qa.py`) re-checks every draft QA let through, the real fact-checker catches planted false claims and doesn't flag faithful copy, planted defects in a real draft are caught and repaired, and a bad key fails fast. |
+
+Fast tests use a scripted fake model that lives only in `tests/fakes.py`; it is not part of the shipped workflow.
 
 ## Using it from n8n / Make / Zapier
 The CLI is designed to sit behind an automation:

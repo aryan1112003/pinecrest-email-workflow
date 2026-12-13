@@ -3,9 +3,9 @@ import json
 from types import SimpleNamespace
 
 from pinecrest_email import providers
-from pinecrest_email.providers import MockProvider
+from tests.fakes import FakeProvider
 
-FLOW = MockProvider._flow(
+FLOW = FakeProvider._flow(
     {"name": "Ember Mini Camp Stove", "price_usd": "49.00", "url": "https://pinecrest.example/ember-stove",
      "description": "Canister stove, 3.1 oz, boils 1L in 3.5 min, piezo igniter"}, broken=False)
 

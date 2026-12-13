@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import time
 
-from . import prompts, qa
+from . import defects, prompts, qa
 from .loader import Product
 
 
@@ -76,7 +76,8 @@ def fact_check(provider, product: Product, flow: dict, config: dict) -> list[qa.
 
 
 def generate_for_product(product: Product, provider, config: dict,
-                         use_fact_check: bool = True, max_fixes: int = 2, log=print) -> dict:
+                         use_fact_check: bool = True, max_fixes: int = 2, inject_errors: bool = False,
+                         log=print) -> dict:
     result = {
         "sku": product.sku,
         "product": product.as_prompt_dict(),
@@ -106,9 +107,22 @@ def generate_for_product(product: Product, provider, config: dict,
             ] if best else None
             system, user = prompts.writer_messages(product, config, feedback, best[0] if best else None)
             flow = _normalize(provider.complete_json(system, user, prompts.FLOW_SCHEMA, "submit_email_flow"), config)
+            if inject_errors and attempt == 1:  # demo: plant known defects in the real AI's first draft
+                flow, planted = defects.inject_defects(flow, product)
+                result["injected"] = planted
+                caught = {i.check for i in qa.run_checks(flow, product, config)}
+                for d in planted:
+                    d["caught"] = d["must_be_caught_by"] in caught
+                log(f"  [{product.sku}] planted {len(planted)} defects in draft 1; "
+                    f"QA caught {sum(d['caught'] for d in planted)}/{len(planted)}")
             issues = qa.run_checks(flow, product, config)
             if use_fact_check and flow["emails"]:
-                issues += fact_check(provider, product, flow, config)
+                try:
+                    issues += fact_check(provider, product, flow, config)
+                except Exception as e:  # an outage must not lose the draft, nor let it PASS unverified
+                    issues.append(qa.Issue(qa.WARNING, "fact_check",
+                                           f"AI fact-checker could not run ({type(e).__name__}: {e}); "
+                                           f"claims were not AI-verified, read them yourself"))
             status = qa.status_for(issues)
             _, n_err, n_all = score(issues)
             log(f"  [{product.sku}] draft {attempt}: {status} "

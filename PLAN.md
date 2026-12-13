@@ -76,9 +76,10 @@ Status per product: **PASS** (no flags), **REVIEW** (warnings only, a human read
 * **Model providers, chosen in `.env`:**
   * `anthropic` (default): Claude Sonnet 5.5 for writing and for fact-checking. Uses forced tool-use, so the JSON is always valid.
   * `openai`: any OpenAI-compatible endpoint (OpenAI, Groq, or local **Ollama** at `http://localhost:11434/v1`).
-  * `mock`: no API key needed. Gives deterministic offline copy for testing the pipeline and demoing QA (`--inject-errors` plants a wrong price, a wrong link and a made-up claim to prove QA catches them).
+  * `sarvam`: Sarvam AI `sarvam-105b` through its OpenAI-compatible endpoint.
+  * Online only: there is no offline mode. `--inject-errors` plants known defects in a **real** AI draft to prove QA catches them.
 * **Outputs a marketer can use:** an HTML report (open in browser), Markdown to paste into Klaviyo or Shopify Email, JSON for automation, and a CSV summary.
-* **Tests:** `pytest` unit tests for every QA rule plus an end-to-end mock run.
+* **Tests:** 190 fast tests (defect matrix, fuzzing, hostile inputs, security, CLI, failure modes) plus 12 live tests against the real AI.
 
 ## 4. Repo layout
 ```
@@ -99,7 +100,7 @@ pinecrest-email-workflow/
 ├── pinecrest_email/
 │   ├── loader.py            ← CSV read + row validation
 │   ├── prompts.py           ← writer + fact-checker prompts, JSON schema
-│   ├── providers.py         ← anthropic / openai-compatible / mock
+│   ├── providers.py         ← anthropic / sarvam / openai-compatible
 │   ├── generator.py         ← generate → QA → auto-fix loop
 │   ├── qa.py                ← all QA rules
 │   └── report.py            ← HTML / Markdown / CSV output
@@ -111,11 +112,14 @@ pinecrest-email-workflow/
 1. ✅ Data files and config
 2. ✅ Loader with row validation
 3. ✅ QA module, written **before** the generator so the rules define "good"
-4. ✅ Prompts and providers (Anthropic, OpenAI-compatible, mock)
+4. ✅ Prompts and providers (Anthropic, Sarvam, OpenAI-compatible)
 5. ✅ Generator with the auto-fix retry loop (the previous draft and its QA errors go back to the writer)
 6. ✅ Reports (HTML, MD, JSON, CSV)
 7. ✅ CLI and `run.bat` (double-click or drag-and-drop a CSV)
-8. ✅ Tests: 44 passing (every QA rule, loader, providers with fake clients, offline end-to-end)
+8. ✅ Tests: 202 passing (190 fast + 12 live). Writing them found and fixed 26 real bugs:
+    - QA gaps: link spoofing, other currencies, template leftovers
+    - loader bugs: shifted columns, bad prices, duplicate SKUs
+    - security: path traversal, unsafe links, CSV formula injection
 9. ✅ Docs: README, SOP, ANSWERS, RECORDING_SCRIPT
 10. ✅ Real run with Sarvam `sarvam-105b`: brief data, then new data. Tuned from the results:
     - placeholder-copy check

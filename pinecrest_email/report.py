@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import re
 import html
 import json
 from pathlib import Path
@@ -16,6 +17,24 @@ STATUS_HELP = {
     "ERROR": "The AI service failed (key, network or quota). Check .env and run again.",
 }
 COLORS = {"PASS": "#1a7f37", "REVIEW": "#9a6700", "FAIL": "#cf222e", "SKIPPED": "#6e7781", "ERROR": "#cf222e"}
+
+
+WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
+def safe_dirname(sku: str) -> str:
+    """A folder name that can't escape the run folder or hit a reserved Windows name."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", str(sku)).strip(". ") or "item"
+    return f"_{name}" if name.upper().split(".")[0] in WINDOWS_RESERVED else name
+
+
+def _safe_href(url: str) -> str | None:
+    return url if re.match(r"^https?://", url or "", re.I) else None
+
+
+def _csv_cell(v) -> object:
+    """Stop spreadsheet formula injection: text starting with = + - @ is prefixed with a quote."""
+    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
 def _issue_dicts(r: dict) -> list[dict]:
@@ -53,7 +72,8 @@ def flow_markdown(r: dict) -> str:
             "",
             e.get("body", ""),
             "",
-            f"**Button:** [{e.get('cta_text', '')}]({e.get('cta_url', '')})",
+            (f"**Button:** [{e.get('cta_text', '')}]({e.get('cta_url')})" if _safe_href(e.get("cta_url", ""))
+             else f"**Button:** {e.get('cta_text', '')} (link not usable: `{e.get('cta_url', '')}`)"),
             "",
         ]
     return "\n".join(lines)
@@ -98,8 +118,13 @@ def _email_card(e: dict, issues: list[dict]) -> str:
     mine = [i for i in issues if i.get("email") == e.get("step")]
     flag = f' <span class="flagcount">{len(mine)} flag(s)</span>' if mine else ""
     cta = e.get("cta_url") or ""
-    cta_html = (f'<a class="cta" href="{esc(cta)}">{esc(e.get("cta_text") or "(no button text)")}</a>'
-                f'<div class="meta">{esc(cta)}</div>' if cta else '<span class="cta missing">NO LINK</span>')
+    label = esc(e.get("cta_text") or "(no button text)")
+    if _safe_href(cta):
+        cta_html = f'<a class="cta" href="{esc(cta)}">{label}</a><div class="meta">{esc(cta)}</div>'
+    elif cta:  # never make javascript:/data: links clickable
+        cta_html = f'<span class="cta missing">{label}</span><div class="meta">unsafe link not rendered: {esc(cta)}</div>'
+    else:
+        cta_html = '<span class="cta missing">NO LINK</span>'
     return f"""
 <div class="email">
   <h3>Email {e.get('step')} <span class="when">· send {esc(str(e.get('send_delay', '')))}</span>{flag}</h3>
@@ -142,6 +167,11 @@ def report_html(results: list[dict], run_info: dict) -> str:
                 + "</li>" for a in r["attempts"]
             ) + "</ul></details>"
         err = f"<p style='color:#cf222e'><b>Error:</b> {esc(r['error'])}</p>" if r.get("error") else ""
+        if r.get("injected"):
+            err += ("<details open><summary><b>Demo: defects planted in draft 1</b></summary><ul>" + "".join(
+                f"<li>Email {d['email']}: {esc(d['defect'])} &rarr; "
+                f"{'caught by ' + esc(d['must_be_caught_by']) + ' check' if d['caught'] else '<b style=color:#cf222e>MISSED</b>'}</li>"
+                for d in r["injected"]) + "</ul></details>")
         emails = "".join(_email_card(e, iss) for e in (r.get("flow") or {}).get("emails", []))
         sections.append(f"""
 <section class="product" id="{esc(r['sku'])}">
@@ -174,7 +204,7 @@ def report_html(results: list[dict], run_info: dict) -> str:
 def write_outputs(results: list[dict], run_info: dict, out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     for r in results:
-        d = out_dir / r["sku"]
+        d = out_dir / safe_dirname(r["sku"])
         d.mkdir(exist_ok=True)
         if r.get("flow"):
             (d / "flow.json").write_text(json.dumps(r["flow"], indent=2, ensure_ascii=False), encoding="utf-8")
@@ -190,8 +220,9 @@ def write_outputs(results: list[dict], run_info: dict, out_dir: Path) -> Path:
         for r in results:
             iss = _issue_dicts(r)
             n_err = sum(i["severity"] == ERROR for i in iss)
-            w.writerow([r["sku"], r["product"]["name"], r["status"], n_err, len(iss) - n_err, len(r["attempts"]),
-                        " | ".join(f"{i['severity']}: {i['message']}" for i in iss) or r.get("error") or ""])
+            w.writerow([_csv_cell(x) for x in (
+                r["sku"], r["product"]["name"], r["status"], n_err, len(iss) - n_err, len(r["attempts"]),
+                " | ".join(f"{i['severity']}: {i['message']}" for i in iss) or r.get("error") or "")])
 
     (out_dir / "run.json").write_text(json.dumps(run_info, indent=2), encoding="utf-8")
     report = out_dir / "report.html"
