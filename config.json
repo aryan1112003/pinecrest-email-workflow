@@ -1,0 +1,25 @@
+{
+  "store_name": "Pinecrest Outdoor",
+  "brand_voice": "Friendly, outdoorsy and practical. Short sentences. Talks like an experienced camper helping a friend, never pushy or salesy. No emojis in subject lines.",
+  "allowed_link_domains": ["pinecrest.example"],
+  "allowed_merge_tags": ["first_name", "unsubscribe_url"],
+  "store_facts": [],
+  "emails": [
+    {"step": 1, "send_delay": "2 hours after browse", "goal": "Gentle reminder. Name the product, one or two key specs, link back."},
+    {"step": 2, "send_delay": "1 day after browse", "goal": "Educate. Turn the specs in the description into concrete benefits on the trail or at camp."},
+    {"step": 3, "send_delay": "3 days after browse", "goal": "Last, low-pressure nudge. Short. Invite them to reply with questions. No discounts or fake urgency."}
+  ],
+  "limits": {
+    "subject_max_chars": 60,
+    "preview_min_chars": 35,
+    "preview_max_chars": 140,
+    "body_max_words": 180
+  },
+  "risky_phrases": [
+    "% off", "percent off", "discount", "sale", "coupon", "promo code", "free shipping", "free returns",
+    "warranty", "guarantee", "lifetime", "waterproof", "ultralight", "lightest", "best", "#1", "number one",
+    "award", "reviews", "rated 5", "5-star", "five-star", "bestseller", "best-seller", "selling fast",
+    "only a few left", "low stock", "limited time", "ends tonight", "expires", "4-season", "four-season",
+    "all-season", "eco-friendly", "sustainable", "recycled", "made in usa", "clinically", "certified"
+  ]
+}

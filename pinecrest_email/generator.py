@@ -1,0 +1,135 @@
+"""Generate -> QA -> auto-fix loop for one product."""
+from __future__ import annotations
+
+import re
+import time
+
+from . import prompts, qa
+from .loader import Product
+
+
+def _text(v) -> str:
+    if isinstance(v, list):
+        return " ".join(_text(x) for x in v)
+    return "" if v is None else str(v)
+
+
+def _normalize(flow, config: dict) -> dict:
+    """Coerce whatever the model returned into the expected shape, so QA judges the copy, not the JSON.
+
+    Nothing is invented here: a missing field stays empty and the QA structure check fails it.
+    """
+    steps = config.get("emails", [])
+    emails = flow.get("emails") if isinstance(flow, dict) and isinstance(flow.get("emails"), list) else []
+    out = []
+    for i, e in enumerate(emails):
+        e = e if isinstance(e, dict) else {}
+        subs = e.get("subject_lines")
+        subs = [subs] if isinstance(subs, str) else subs if isinstance(subs, list) else []
+        claims = []
+        for c in e.get("claims") if isinstance(e.get("claims"), list) else []:
+            if isinstance(c, dict):
+                claims.append({"claim": _text(c.get("claim")), "evidence": _text(c.get("evidence"))})
+            elif isinstance(c, str):
+                claims.append({"claim": c, "evidence": ""})
+        out.append({
+            "step": i + 1,  # position decides the step, whatever the model wrote
+            "send_delay": _text(e.get("send_delay")) or (steps[i]["send_delay"] if i < len(steps) else ""),
+            "subject_lines": [_text(x) for x in subs],
+            "preview_text": _text(e.get("preview_text")),
+            "body": _text(e.get("body")),
+            "cta_text": _text(e.get("cta_text")),
+            "cta_url": _text(e.get("cta_url")),
+            "claims": claims,
+        })
+    return {"emails": out}
+
+
+def fact_check(provider, product: Product, flow: dict, config: dict) -> list[qa.Issue]:
+    system, user = prompts.factcheck_messages(product, flow, config)
+    result = provider.complete_json(system, user, prompts.FACTCHECK_SCHEMA, "submit_fact_check")
+    issues = []
+    seen = set()
+    severity = {"contradicts": qa.ERROR, "unsupported": qa.ERROR, "stretch": qa.WARNING}
+    labels = {"contradicts": "contradicts the product data", "unsupported": "unsupported claim",
+              "stretch": "claim goes beyond the data, check it"}
+    findings = result.get("findings") if isinstance(result, dict) else None
+    for f in findings if isinstance(findings, list) else []:
+        if not isinstance(f, dict):
+            continue
+        verdict = f.get("verdict")
+        quote = str(f.get("quote", "")).strip()
+        if verdict not in severity or not quote:
+            continue
+        if re.match(r"^(https?://\S+|button:.*)$", quote, re.I):
+            continue  # links are judged by the deterministic link check
+        key = (f.get("email"), quote.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        issues.append(qa.Issue(
+            severity[verdict], "fact_check",
+            f"AI fact-checker: {labels[verdict]}: \"{quote}\" - {f.get('reason', '')}",
+            f.get("email") if isinstance(f.get("email"), int) else None,
+        ))
+    return issues
+
+
+def generate_for_product(product: Product, provider, config: dict,
+                         use_fact_check: bool = True, max_fixes: int = 2, log=print) -> dict:
+    result = {
+        "sku": product.sku,
+        "product": product.as_prompt_dict(),
+        "status": None,
+        "flow": None,
+        "issues": [],
+        "attempts": [],
+        "error": None,
+    }
+    if not product.ok:
+        result["status"] = "SKIPPED"
+        result["issues"] = [qa.Issue(qa.ERROR, "input", m) for m in product.errors]
+        log(f"  [{product.sku}] SKIPPED - bad input row: {'; '.join(product.errors)}")
+        return result
+
+    def score(issues):
+        # A malformed flow (wrong number of emails) stops QA early, so it has few issues but is the worst draft.
+        broken = any(i.check == "structure" and i.email is None for i in issues)
+        return (broken, sum(i.severity == qa.ERROR for i in issues), len(issues))
+
+    best = None  # (flow, issues): auto-fix always starts from the best draft so far
+    try:
+        for attempt in range(1, max_fixes + 2):
+            t0 = time.time()
+            feedback = [
+                (f"Email {i.email}: " if i.email else "") + f"[{i.check}] {i.message}" for i in best[1]
+            ] if best else None
+            system, user = prompts.writer_messages(product, config, feedback, best[0] if best else None)
+            flow = _normalize(provider.complete_json(system, user, prompts.FLOW_SCHEMA, "submit_email_flow"), config)
+            issues = qa.run_checks(flow, product, config)
+            if use_fact_check and flow["emails"]:
+                issues += fact_check(provider, product, flow, config)
+            status = qa.status_for(issues)
+            _, n_err, n_all = score(issues)
+            log(f"  [{product.sku}] draft {attempt}: {status} "
+                f"({n_err} errors, {n_all - n_err} warnings, {time.time() - t0:.1f}s)")
+            result["attempts"].append({
+                "attempt": attempt, "status": status,
+                "issues": [i.to_dict() for i in issues],
+            })
+            if best is None or score(issues) < score(best[1]):
+                best = (flow, issues)
+                result["best_attempt"] = attempt
+            if status != "FAIL" or attempt > max_fixes:
+                break
+            log(f"  [{product.sku}] auto-fixing {len(issues)} problem(s) from draft {result['best_attempt']}...")
+    except Exception as e:  # keep the batch going if one product hits an API error
+        result["error"] = f"{type(e).__name__}: {e}"
+        log(f"  [{product.sku}] {'ERROR' if best is None else 'auto-fix stopped'} - {result['error']}")
+    if best is not None:
+        result.update(flow=best[0], issues=best[1], status=qa.status_for(best[1]))
+        if len(result["attempts"]) > 1:
+            log(f"  [{product.sku}] kept draft {result['best_attempt']}: {result['status']}")
+    else:
+        result["status"] = "ERROR"
+    return result

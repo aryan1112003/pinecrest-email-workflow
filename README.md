@@ -1,0 +1,165 @@
+# Pinecrest Outdoor: browse-abandonment email generator with automatic QA
+
+**Take-home, Part A, Option 1 (Email).** Give it any product row and it writes a 3-email browse-abandonment
+flow. Each email gets **3 subject line options, preview text and body copy**. It then **QA-checks the result
+automatically** for missing or wrong links, prices that don't match the data, and claims the product
+description doesn't support. If QA finds errors, it sends them back to the AI for up to two automatic fixes, then
+keeps the best draft.
+
+```
+products.csv ─► validate rows ─► AI writes flow (strict JSON) ─► QA ─► FAIL? ─► AI fixes (≤2) ─► report.html
+                                                                │                                 flow.md / flow.json
+                                                                └─ 8 deterministic checks + AI fact-checker   summary.csv
+```
+
+* Non-technical teammates: see **[SOP.md](SOP.md)**.
+* Design and reasoning: **[PLAN.md](PLAN.md)**.
+* Written answers: **[ANSWERS.md](ANSWERS.md)**.
+
+---
+
+## Quick start (5 minutes)
+
+```bash
+# 1. Python 3.10+  ->  install dependencies
+pip install -r requirements.txt
+
+# 2. Add your key
+cp .env.example .env          # set PROVIDER and paste the matching key (Claude, Sarvam or any OpenAI-compatible)
+
+# 3. Run on the brief's 5 products and open the report
+python run.py --open
+```
+
+On Windows you can **double-click `run.bat`** instead, or **drag any CSV onto `run.bat`**.
+
+### No API key? Try it offline
+```bash
+python run.py --provider mock                     # pipeline + QA with template copy
+python run.py --provider mock --inject-errors     # plants a wrong price, wrong link and a "waterproof" claim:
+                                                  # watch QA catch them and the auto-fix repair them
+```
+
+### Other options
+| Command | What it does |
+|---|---|
+| `python run.py --input data/new_products_example.csv` | Run on new data (includes a bad row that gets SKIPPED) |
+| `python run.py --sku PC-102 --sku PC-105` | Only some products |
+| `python run.py --provider sarvam` | Use Sarvam AI (`sarvam-105b`, key from dashboard.sarvam.ai) |
+| `python run.py --provider openai --model gpt-4o-mini` | Use OpenAI instead of Claude |
+| `OPENAI_BASE_URL=http://localhost:11434/v1 python run.py --provider openai --model llama3.1` | Free, local model via Ollama |
+| `python run.py --max-fixes 3` | Allow 3 auto-fix rounds (default 2; `0` turns auto-fix off) |
+| `python run.py --no-fact-check` | Skip the AI fact-checker (cheaper; deterministic QA still runs) |
+
+Exit code: `0` means everything is PASS or REVIEW, `1` means something FAILED or errored, `2` means a setup or input problem.
+Automation tools can rely on these codes.
+
+---
+
+## Input
+
+A CSV with these columns (the brief's table, saved from Excel or Google Sheets as CSV):
+
+| SKU | Name | Price (USD) | Description | URL |
+|---|---|---|---|---|
+| PC-102 | Ember Mini Camp Stove | 49.00 | Canister stove, 3.1 oz, boils 1L in 3.5 min, piezo igniter | https://pinecrest.example/ember-stove |
+
+Common header variations (`Price`, `Product Name`, `Link`…) are accepted. Rows with a missing or invalid name,
+price, description or URL are **SKIPPED** and reported. They never reach the AI.
+
+## Output
+
+Each run writes to `output/<date_time>/`:
+
+| File | For |
+|---|---|
+| `report.html` | **People.** One page with every product: status, QA flags highlighted, and all 3 emails laid out |
+| `<SKU>/flow.md` | Copy-paste into Klaviyo, Shopify Email or Mailchimp |
+| `<SKU>/flow.json` | Machines: subjects, preview, body, CTA, plus the claims and evidence list |
+| `<SKU>/qa.json` | Every QA issue and the auto-fix history |
+| `summary.csv` | One row per product: status, error and warning counts, issues |
+
+**Statuses:** `PASS` (no flags) · `REVIEW` (warnings only, a human decides) · `FAIL` (errors left after auto-fix,
+do not send) · `SKIPPED` (bad input row) · `ERROR` (API problem).
+
+---
+
+## How the QA works
+
+The QA works in two layers. **Prevention** comes from the prompt: the model is told the hard rules and has to
+list every claim with the evidence it quotes. **Detection** comes from QA that doesn't trust the model.
+
+| # | Check | How | Severity |
+|---|---|---|---|
+| 1 | **Structure**: exactly 3 emails, 3 different subjects, preview and body present, no placeholder copy (`...`, `<subject line>`, `N/A`), body at least 20 words | code | error |
+| 2 | **Links**: CTA present; every link (CTA and body) points to *this* product's URL on `pinecrest.example`. UTM params and trailing slashes are OK | code | error |
+| 3 | **Prices**: every `$`, `USD`, `dollars` amount in subjects, preview, body and CTA must equal the product price | code | error |
+| 4 | **Specs**: every *number + unit* (oz, lb, in, min, F/°F/degree, BTU, L, %, person, season…) must exist in the name or description. Catches rounding ("3 oz"), conversions ("88 g") and inventions ("under 3 minutes") | code | error |
+| 5 | **Placeholders**: `[First Name]`, unknown `{{ tags }}`, `TODO` | code | error |
+| 6 | **Risky phrases**: discounts, free shipping, warranty, "waterproof", "best", "only a few left"… unless backed by the description or `store_facts` | code | warning |
+| 7 | **Lengths**: subject ≤ 60 chars, preview 35–140 chars, body ≤ 180 words; product name appears | code | warning |
+| 8 | **Evidence trace**: the evidence the model quoted for each claim must really be in the product data | code | warning |
+| 9 | **AI fact-checker**: a *separate* model call that never saw the writing prompt reads only the product data and the emails, and labels every claim: supported / opinion (ignored), **stretch** (a benefit that goes a bit beyond a listed fact), **unsupported** (a new fact) or **contradicts** (a changed number, name or size) | AI | contradicts / unsupported = error, stretch = warning |
+
+Checks 1–8 are deterministic, so they give the same answer every run. Check 9 catches the qualitative inventions
+that code can't, like "perfect for winter camping" or "pitches in seconds".
+
+**Auto-fix keeps the best draft, not the last one.** Each retry is given the best draft so far plus its QA flags.
+Drafts are ranked by broken structure first, then error count, then total flags, so a "fix" that makes things worse
+is thrown away.
+
+### What QA caught in real runs (Sarvam `sarvam-105b`)
+Wrong domains in links (`pinecrest.com`, `pinecrest.step`, `pine2.example`), changed specs ("9 x 10 in" for 9 x 15,
+"3.2 min" for 3.5, "rated to 200F", "9.9 oz"), a garbled merge tag (`{{ first_103 }}`), an invented "30% discount",
+"pitch it without stakes" for a freestanding tent, and drafts that just copied the template's placeholder text.
+None of these reached a PASS.
+
+## Configuration (`config.json`): no code changes needed
+* `brand_voice`: the tone of the copy.
+* `emails`: the send delay and goal of each of the 3 emails.
+* `store_facts`: store-wide policies the copy **may** mention, e.g. `"Free shipping on orders over $75"`. Empty by
+  default, so the AI can't invent offers.
+* `allowed_link_domains`, `allowed_merge_tags`, `limits`, `risky_phrases`.
+
+## Project layout
+```
+run.py                 CLI entry point          run.bat     Windows double-click / drag-and-drop
+config.json            brand + rules            .env        provider + API key (not committed)
+pinecrest_email/
+  loader.py            CSV -> validated products
+  prompts.py           writer + fact-checker prompts, JSON schemas
+  providers.py         Claude (tool-use JSON) | Sarvam / OpenAI / Groq / Ollama (OpenAI-compatible) | offline mock
+  generator.py         write -> QA -> fact-check -> auto-fix loop
+  qa.py                all deterministic QA rules
+  report.py            HTML / Markdown / JSON / CSV outputs
+tests/                 55 tests: every QA rule, loader, providers (fake clients), auto-fix logic, offline end-to-end
+```
+
+## Tests
+```bash
+pip install pytest
+python -m pytest -q
+```
+
+## Using it from n8n / Make / Zapier
+The CLI is designed to sit behind an automation:
+* **n8n**: a *Schedule* or *Google Sheets* trigger exports products to CSV, then an *Execute Command* node runs
+  `python run.py --input /data/products.csv --out /data/out`, then *Read Binary File* reads `summary.csv` and
+  `<SKU>/flow.json`, then an *IF* node on status: PASS goes to a Klaviyo draft, FAIL or REVIEW goes to a Slack message to the marketer.
+* The exit code (`0` or `1`) is a simple go/no-go signal.
+
+## Model notes
+* **Claude** uses forced tool-use, so its JSON always matches the schema.
+* **OpenAI-compatible models (Sarvam, Ollama…)** are shown a filled-in example of the output shape instead of a raw
+  JSON Schema (smaller models tend to copy a schema back). Replies that aren't valid JSON or are missing keys are
+  retried up to 3 times. JSON mode and temperature 0 are used: on `sarvam-105b`, errors per product went from 0–1 at
+  temperature 0 to as many as 15 at 0.6. Override with `TEMPERATURE` or `MAX_OUTPUT_TOKENS` in `.env`.
+* With `sarvam-105b` expect more REVIEW/FAIL results than with Claude. It sometimes garbles URLs and numbers, and its
+  subject lines can end mid-word. QA blocks the garbled facts, but cut-off subjects are only caught by a human read.
+
+## Known limits
+* Qualitative claims are only caught by the AI fact-checker, which is good but not perfect. A human still reads
+  anything in `REVIEW` and spot-checks `PASS`.
+* Prices written in words ("under two hundred bucks") are not caught by the price regex. The fact-checker usually
+  flags them.
+* QA checks against the CSV, not the live site. If the CSV is stale, the copy will be "correct" but wrong.
