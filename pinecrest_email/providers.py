@@ -12,7 +12,24 @@ import re
 
 
 class ProviderError(RuntimeError):
-    pass
+    """fatal=True means every later call will fail the same way (bad key, no credit), so the run should stop."""
+
+    def __init__(self, message: str, fatal: bool = False):
+        super().__init__(message)
+        self.fatal = fatal
+
+
+def account_error(name: str, exc: Exception) -> ProviderError | None:
+    """Turn an account-level API failure into a clear, fatal ProviderError; None if it is not one."""
+    status = getattr(exc, "status_code", None)
+    text = str(exc).lower()
+    if status in (401, 403):
+        return ProviderError(f"{name} rejected the API key (HTTP {status}). Check the key in .env.", fatal=True)
+    if status == 402 or "credit balance" in text or "insufficient_quota" in text or "insufficient credits" in text:
+        return ProviderError(f"{name} accepted the key, but the account has no API credit left. Add credit in "
+                             f"the provider's billing page (Anthropic: console.anthropic.com > Plans & Billing), "
+                             f"or switch PROVIDER in .env.", fatal=True)
+    return None
 
 
 class AnthropicProvider:
@@ -29,14 +46,17 @@ class AnthropicProvider:
         self.client = anthropic.Anthropic()
 
     def complete_json(self, system: str, user: str, schema: dict, tool_name: str) -> dict:
-        resp = self.client.messages.create(
-            model=self.model,
-            max_tokens=8000,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            tools=[{"name": tool_name, "description": "Submit the result.", "input_schema": schema}],
-            tool_choice={"type": "tool", "name": tool_name},
-        )
+        try:
+            resp = self.client.messages.create(
+                model=self.model,
+                max_tokens=8000,
+                system=system,
+                messages=[{"role": "user", "content": user}],
+                tools=[{"name": tool_name, "description": "Submit the result.", "input_schema": schema}],
+                tool_choice={"type": "tool", "name": tool_name},
+            )
+        except Exception as e:
+            raise (account_error("Anthropic", e) or e) from e
         for block in resp.content:
             if block.type == "tool_use":
                 return block.input
@@ -72,8 +92,9 @@ class OpenAICompatibleProvider:
             return self.client.chat.completions.create(**kw)
         except Exception as e:
             status = getattr(e, "status_code", None)
-            if status in (401, 403):
-                raise ProviderError(f"{self.name} rejected the API key (HTTP {status}). Check the key in .env.") from e
+            fatal = account_error(self.name, e)
+            if fatal:
+                raise fatal from e
             if status in (400, 422) and (self._json_mode or self.max_tokens):
                 # Server doesn't accept JSON mode or this max_tokens: fall back to plain settings once.
                 self._json_mode, self.max_tokens = False, None

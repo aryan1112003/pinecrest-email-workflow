@@ -136,17 +136,17 @@ pinecrest_email/
   generator.py         write -> QA -> fact-check -> auto-fix loop
   qa.py                all deterministic QA rules
   report.py            HTML / Markdown / JSON / CSV outputs
-tests/                 202 tests: 190 fast tests + 12 live tests against the real AI (see Tests)
+tests/                 212 tests: 200 fast tests + 12 live tests against the real AI (see Tests)
 ```
 
 ## Tests
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest              # everything: 190 fast tests, then 12 live tests that call the AI in .env
+python -m pytest              # everything: 200 fast tests, then 12 live tests that call the AI in .env
 python -m pytest -m "not live"   # fast tests only (no network, ~15 s)
 python -m pytest -m live         # live tests only (~2 min, a few cents)
 ```
-Live tests are skipped, and listed as skipped, when `.env` has no working key.
+Live tests are skipped, and listed as skipped, when `.env` has no key. If the key is valid but the account has no credit (or the key is wrong), the run stops after the first call with a clear message instead of failing every product.
 
 | Suite | What it proves |
 |---|---|

@@ -79,7 +79,7 @@ Status per product: **PASS** (no flags), **REVIEW** (warnings only, a human read
   * `sarvam`: Sarvam AI `sarvam-105b` through its OpenAI-compatible endpoint.
   * Online only: there is no offline mode. `--inject-errors` plants known defects in a **real** AI draft to prove QA catches them.
 * **Outputs a marketer can use:** an HTML report (open in browser), Markdown to paste into Klaviyo or Shopify Email, JSON for automation, and a CSV summary.
-* **Tests:** 190 fast tests (defect matrix, fuzzing, hostile inputs, security, CLI, failure modes) plus 12 live tests against the real AI.
+* **Tests:** 200 fast tests (defect matrix, fuzzing, hostile inputs, security, CLI, failure modes) plus 12 live tests against the real AI.
 
 ## 4. Repo layout
 ```
@@ -116,7 +116,7 @@ pinecrest-email-workflow/
 5. ✅ Generator with the auto-fix retry loop (the previous draft and its QA errors go back to the writer)
 6. ✅ Reports (HTML, MD, JSON, CSV)
 7. ✅ CLI and `run.bat` (double-click or drag-and-drop a CSV)
-8. ✅ Tests: 202 passing (190 fast + 12 live). Writing them found and fixed 26 real bugs:
+8. ✅ Tests: 212 passing (200 fast + 12 live). Writing them found and fixed 26 real bugs:
     - QA gaps: link spoofing, other currencies, template leftovers
     - loader bugs: shifted columns, bad prices, duplicate SKUs
     - security: path traversal, unsafe links, CSV formula injection

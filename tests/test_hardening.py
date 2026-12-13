@@ -330,3 +330,57 @@ def test_injected_defects_are_all_caught():
     r = generate_for_product(STOVE, Scripted([clean_flow(), clean_flow()]), CONFIG, inject_errors=True, log=quiet)
     assert r["injected"] and all(d["caught"] for d in r["injected"])
     assert r["attempts"][0]["status"] == "FAIL" and r["status"] == "PASS"
+
+
+# =============================================================== account problems stop the run early
+
+class NoCredit(FakeProvider):
+    calls = 0
+
+    def complete_json(self, *a, **k):
+        from pinecrest_email.providers import ProviderError
+        NoCredit.calls += 1
+        raise ProviderError("anthropic accepted the key, but the account has no API credit left.", fatal=True)
+
+
+def test_no_credit_stops_the_batch_after_one_call(tmp_path, monkeypatch, capsys):
+    NoCredit.calls = 0
+    monkeypatch.setattr(run, "get_provider", lambda *a, **k: NoCredit())
+    assert run.main(["--out", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert NoCredit.calls == 1, "kept calling the AI after an account-level failure"
+    assert "Stopped:" in out and "no API credit" in out and "PC-105" in out
+    meta = json.loads(next(tmp_path.iterdir()).joinpath("run.json").read_text(encoding="utf-8"))
+    assert meta["counts"]["ERROR"] == 5
+
+
+def test_fatal_error_in_fact_checker_is_not_hidden_as_a_warning():
+    from pinecrest_email.providers import ProviderError
+    r = generate_for_product(STOVE, Scripted([clean_flow()], fact_check=ProviderError("no credit", fatal=True)),
+                             CONFIG, log=quiet)
+    assert r["fatal"] and r["error"] == "no credit"
+
+
+@pytest.mark.parametrize("status,body,expect", [
+    (400, "Your credit balance is too low to access the Anthropic API.", "no API credit"),
+    (429, "You exceeded your current quota (insufficient_quota)", "no API credit"),
+    (402, "Payment required", "no API credit"),
+    (401, "invalid x-api-key", "rejected the API key"),
+    (403, "forbidden", "rejected the API key"),
+])
+def test_account_errors_are_explained(status, body, expect):
+    from pinecrest_email.providers import account_error
+
+    class E(Exception):
+        status_code = status
+    err = account_error("anthropic", E(body))
+    assert err is not None and err.fatal and expect in str(err)
+
+
+@pytest.mark.parametrize("status,body", [(500, "overloaded"), (429, "rate limit, slow down"), (400, "bad schema")])
+def test_temporary_errors_are_not_fatal(status, body):
+    from pinecrest_email.providers import account_error
+
+    class E(Exception):
+        status_code = status
+    assert account_error("anthropic", E(body)) is None

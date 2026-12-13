@@ -70,12 +70,20 @@ def main(argv: list[str] | None = None) -> int:
 
     run_id = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     print(f"Pinecrest email flows | {len(products)} product(s) | AI: {provider.name} / {provider.model}")
-    results = [
-        generate_for_product(p, provider, config,
-                             use_fact_check=not args.no_fact_check, max_fixes=args.max_fixes,
-                             inject_errors=args.inject_errors)
-        for p in products
-    ]
+    results = []
+    for n_done, p in enumerate(products):
+        r = generate_for_product(p, provider, config,
+                                 use_fact_check=not args.no_fact_check, max_fixes=args.max_fixes,
+                                 inject_errors=args.inject_errors)
+        results.append(r)
+        if r.get("fatal"):  # bad key / no credit: every other product would fail the same way
+            rest = products[n_done + 1:]
+            print(f"\nStopped: {r['error']}")
+            if rest:
+                print(f"Not run: {', '.join(x.sku for x in rest)}")
+            results += [{"sku": x.sku, "product": x.as_prompt_dict(), "status": "ERROR", "flow": None,
+                         "issues": [], "attempts": [], "error": f"Not run: {r['error']}"} for x in rest]
+            break
 
     run_info = {
         "run_id": run_id, "input": str(args.input), "provider": provider.name, "model": provider.model,

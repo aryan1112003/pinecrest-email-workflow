@@ -6,6 +6,7 @@ import time
 
 from . import defects, prompts, qa
 from .loader import Product
+from .providers import ProviderError
 
 
 def _text(v) -> str:
@@ -119,6 +120,11 @@ def generate_for_product(product: Product, provider, config: dict,
             if use_fact_check and flow["emails"]:
                 try:
                     issues += fact_check(provider, product, flow, config)
+                except ProviderError as e:
+                    if e.fatal:
+                        raise
+                    issues.append(qa.Issue(qa.WARNING, "fact_check", f"AI fact-checker could not run ({e}); "
+                                                                     f"claims were not AI-verified, read them yourself"))
                 except Exception as e:  # an outage must not lose the draft, nor let it PASS unverified
                     issues.append(qa.Issue(qa.WARNING, "fact_check",
                                            f"AI fact-checker could not run ({type(e).__name__}: {e}); "
@@ -138,7 +144,8 @@ def generate_for_product(product: Product, provider, config: dict,
                 break
             log(f"  [{product.sku}] auto-fixing {len(issues)} problem(s) from draft {result['best_attempt']}...")
     except Exception as e:  # keep the batch going if one product hits an API error
-        result["error"] = f"{type(e).__name__}: {e}"
+        result["error"] = str(e) if isinstance(e, ProviderError) else f"{type(e).__name__}: {e}"
+        result["fatal"] = bool(getattr(e, "fatal", False))
         log(f"  [{product.sku}] {'ERROR' if best is None else 'auto-fix stopped'} - {result['error']}")
     if best is not None:
         result.update(flow=best[0], issues=best[1], status=qa.status_for(best[1]))
