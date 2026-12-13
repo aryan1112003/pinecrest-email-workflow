@@ -380,10 +380,34 @@ def test_account_errors_are_explained(status, body, expect):
     assert err is not None and err.fatal and expect in str(err)
 
 
-@pytest.mark.parametrize("status,body", [(500, "overloaded"), (429, "rate limit, slow down"), (400, "bad schema")])
+@pytest.mark.parametrize("status,body", [
+    (500, "overloaded"), (429, "rate limit, slow down"), (400, "bad schema"),
+    (429, "You exceeded your current quota, please check your plan and billing details."),  # Gemini free quota
+])
 def test_temporary_errors_are_not_fatal(status, body):
     from pinecrest_email.providers import account_error
 
     class E(Exception):
         status_code = status
     assert account_error("anthropic", E(body)) is None
+
+
+@pytest.mark.parametrize("raw,expect", [(2, 2), (2.0, 2), ("2", 2), ("Email 2", 2), ("email #2", 2),
+                                        (None, 2), ("", 2), (9, 2), (True, 2), ("two", 2)])
+def test_fact_check_finding_is_tied_to_the_right_email(raw, expect):
+    """Models send the email number in many shapes; when it's missing or wrong, the quote locates it."""
+    f = clean_flow()
+    f["emails"][1]["body"] += " It is fully waterproof."
+    finding = {"findings": [{"email": raw, "quote": "It is fully waterproof.", "verdict": "unsupported", "reason": "r"}]}
+    issues = generate_for_product(STOVE, Scripted([f], fact_check=finding), CONFIG, max_fixes=0, log=quiet)["issues"]
+    fc = [i for i in issues if i.check == "fact_check"]
+    assert [i.email for i in fc] == [expect]
+
+
+def test_fact_check_quote_found_in_two_emails_is_not_guessed():
+    f = clean_flow()
+    for e in f["emails"][:2]:
+        e["body"] += " It is fully waterproof."
+    finding = {"findings": [{"email": None, "quote": "fully waterproof", "verdict": "unsupported", "reason": "r"}]}
+    issues = generate_for_product(STOVE, Scripted([f], fact_check=finding), CONFIG, max_fixes=0, log=quiet)["issues"]
+    assert [i.email for i in issues if i.check == "fact_check"] == [None]

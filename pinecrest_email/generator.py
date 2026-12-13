@@ -64,16 +64,41 @@ def fact_check(provider, product: Product, flow: dict, config: dict) -> list[qa.
             continue
         if re.match(r"^(https?://\S+|button:.*)$", quote, re.I):
             continue  # links are judged by the deterministic link check
-        key = (f.get("email"), quote.lower())
+        email = _email_number(f.get("email"), quote, flow)
+        key = (email, quote.lower())
         if key in seen:
             continue
         seen.add(key)
         issues.append(qa.Issue(
             severity[verdict], "fact_check",
             f"AI fact-checker: {labels[verdict]}: \"{quote}\" - {f.get('reason', '')}",
-            f.get("email") if isinstance(f.get("email"), int) else None,
+            email,
         ))
     return issues
+
+
+def _email_number(raw, quote: str, flow: dict) -> int | None:
+    """Which email a finding is about. Models send 2, 2.0, "2" or "Email 2"; if none of that works,
+    find the quoted words in the emails, so the reviewer is still pointed at the right one."""
+    n_emails = len(flow.get("emails") or [])
+    n = None
+    if isinstance(raw, bool):
+        n = None
+    elif isinstance(raw, (int, float)) and float(raw).is_integer():
+        n = int(raw)
+    elif isinstance(raw, str):
+        m = re.search(r"\d+", raw)
+        n = int(m.group(0)) if m else None
+    if n is not None and 1 <= n <= n_emails:
+        return n
+
+    def squash(s):
+        return re.sub(r"\s+", " ", re.sub(r"[^\w$.%\s]", " ", str(s).lower())).strip()
+    q = squash(quote)
+    hits = [i for i, e in enumerate(flow.get("emails") or [], start=1)
+            if q and q in squash(" ".join([*e.get("subject_lines", []), e.get("preview_text", ""),
+                                           e.get("body", ""), e.get("cta_text", "")]))]
+    return hits[0] if len(hits) == 1 else None
 
 
 def generate_for_product(product: Product, provider, config: dict,

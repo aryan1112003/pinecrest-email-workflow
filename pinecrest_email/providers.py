@@ -25,6 +25,8 @@ def account_error(name: str, exc: Exception) -> ProviderError | None:
     """Turn an account-level API failure into a clear, fatal ProviderError; None if it is not one."""
     status = getattr(exc, "status_code", None)
     text = str(exc).lower()
+    if status == 429 and "insufficient_quota" not in text:
+        return None  # quota/rate limit (e.g. Gemini's free daily quota): handled as "quota used up", not "no billing"
     # Checked before 401/403: some providers send "no billing" as a 403 (e.g. Gemini's "free tier is not available").
     if status == 402 or any(t in text for t in ("credit balance", "insufficient_quota", "insufficient credits",
                                                 "free tier is not available", "subscription", "billing")):
@@ -121,7 +123,7 @@ class OpenAICompatibleProvider:
                                                             f"{fatal or f'HTTP {status} (quota or rate limit)'}"):
                 return self._create(messages)
             if status == 429 and not fatal:  # every key is rate-limited or out of quota
-                raise ProviderError(f"{self.name}: quota or rate limit reached"
+                raise ProviderError(f"{self.name}: free quota or rate limit used up (resets later, or add billing)"
                                     + (f" on all {len(self._keys)} keys" if len(getattr(self, "_keys", [])) > 1 else ""),
                                     switchable=True) from e
             if fatal:
