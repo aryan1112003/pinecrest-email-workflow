@@ -132,7 +132,7 @@ pinecrest_email/
   generator.py         write -> QA -> fact-check -> auto-fix loop
   qa.py                all deterministic QA rules
   report.py            HTML / Markdown / JSON / CSV outputs
-tests/                 55 tests: every QA rule, loader, providers (fake clients), auto-fix logic, offline end-to-end
+tests/                 58 tests: every QA rule, loader, providers (fake clients), auto-fix logic, offline end-to-end
 ```
 
 ## Tests

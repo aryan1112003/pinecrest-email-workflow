@@ -304,3 +304,20 @@ def test_malformed_draft_never_beats_complete_draft():
 
     r = generate_for_product(STOVE, OneEmailFirst(), CONFIG, max_fixes=1, log=lambda *_: None)
     assert r["best_attempt"] == 2 and len(r["flow"]["emails"]) == 3
+
+
+@pytest.mark.parametrize("desc,copy", [
+    ("400 lumens, rechargeable via USB-C, 3 light modes, 2.6 oz", "Switch between 3 modes as the light fades."),
+    ("Propane, two 10,000 BTU burners, wind guards, fits 12 in pan", "Two burners mean dinner and coffee at once."),
+])
+def test_counts_with_words_between_are_supported(desc, copy):
+    p = Product("PC-9", "Test Item", Decimal("10.00"), desc, "https://pinecrest.example/x")
+    f = flow_of(*(good_email(i, p, body=copy, subject_lines=["a", "b", "c"], preview_text="x" * 40) for i in (1, 2, 3)))
+    assert qa.check_specs(f, p) == []
+
+
+def test_loose_matching_does_not_allow_other_counts():
+    p = Product("PC-9", "Test Item", Decimal("10.00"), "400 lumens, 3 light modes", "https://pinecrest.example/x")
+    f = flow_of(*(good_email(i, p, body="Pick from 5 modes.", subject_lines=["a", "b", "c"], preview_text="x" * 40)
+                  for i in (1, 2, 3)))
+    assert qa.check_specs(f, p) and "5 mode" in qa.check_specs(f, p)[0].message

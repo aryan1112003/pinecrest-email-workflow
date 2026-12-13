@@ -119,6 +119,25 @@ def _to_num(tok: str) -> Decimal:
     return Decimal(tok.replace(",", ""))
 
 
+# Product data often puts a word between a count and its noun ("3 light modes", "two 10,000 BTU burners").
+# On the product-data side only, allow up to two words in between for countable things.
+COUNT_UNITS = {"person", "season", "burner", "door", "mode"}
+# In-between tokens are plain words or numbers ("light", "10,000", "BTU"); a comma after a token ends the phrase,
+# so "4.8 lb, two doors" is not read as "4.8 doors".
+_BETWEEN = r"(?:[a-z][a-z0-9-]*|\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)"
+LOOSE_SPEC_RE = re.compile(_NUM + r"\s+(?:" + _BETWEEN + r"\s+){1,2}(?:" + _UNITS + r")(?![a-z])", re.I)
+
+
+def find_allowed_specs(text: str) -> set[tuple[Decimal, str]]:
+    """Specs the product data supports: exact matches plus loosely worded counts."""
+    specs = find_specs(text)
+    for m in LOOSE_SPEC_RE.finditer(text):
+        unit = next(k for k, v in m.groupdict().items() if v is not None)
+        if unit in COUNT_UNITS:
+            specs.add((_to_num(m.group(1)), unit))
+    return specs
+
+
 def find_specs(text: str) -> set[tuple[Decimal, str]]:
     specs = set()
     for m in SPEC_RE.finditer(text):
@@ -242,7 +261,7 @@ def check_prices(flow: dict, product: Product) -> list[Issue]:
 
 
 def check_specs(flow: dict, product: Product) -> list[Issue]:
-    allowed = find_specs(f"{product.name}. {product.description}")
+    allowed = find_allowed_specs(f"{product.name}. {product.description}")
     issues = []
     for i, e in enumerate(flow.get("emails") or [], start=1):
         seen = set()
