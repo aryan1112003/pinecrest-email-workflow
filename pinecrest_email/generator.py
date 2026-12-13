@@ -111,6 +111,9 @@ def generate_for_product(product: Product, provider, config: dict,
             if inject_errors and attempt == 1:  # demo: plant known defects in the real AI's first draft
                 flow, planted = defects.inject_defects(flow, product)
                 result["injected"] = planted
+                if not planted:
+                    log(f"  [{product.sku}] could not plant demo defects: the AI's first draft is malformed "
+                        f"(QA fails it anyway)")
                 caught = {i.check for i in qa.run_checks(flow, product, config)}
                 for d in planted:
                     d["caught"] = d["must_be_caught_by"] in caught

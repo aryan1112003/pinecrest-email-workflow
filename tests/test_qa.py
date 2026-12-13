@@ -151,10 +151,11 @@ def test_risky_phrase_allowed_when_in_store_facts():
 
 def test_no_false_positive_on_wholesale_like_words():
     f = good_flow()
-    f["emails"][2]["body"] += " Best regards? No: Bestow? Resale? wholesale."  # 'best' alone should still flag
+    f["emails"][2]["body"] += " Bestow? Resale? wholesale."
     msgs = [i.message for i in qa.check_risky_phrases(f, STOVE, CONFIG)]
-    assert any('"best"' in m for m in msgs)
-    assert not any('"sale"' in m for m in msgs)
+    assert not any('"best"' in m or '"sale"' in m for m in msgs)
+    f["emails"][2]["body"] += " Our best stove."  # a real superlative still flags
+    assert any('"best"' in i.message for i in qa.check_risky_phrases(f, STOVE, CONFIG))
 
 
 # ---------------------------------------------------------------- placeholders / structure / lengths

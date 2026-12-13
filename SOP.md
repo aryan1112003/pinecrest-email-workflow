@@ -10,8 +10,8 @@ preview text and body each) and checks them for wrong prices, wrong or missing l
 1. Install **Python** from python.org. During the install, **tick "Add Python to PATH"**.
 2. Get the `pinecrest-email-workflow` folder (download ZIP from GitHub → right-click → *Extract All*).
 3. Double-click **`run.bat`**. The first time, it creates a settings file and opens it in Notepad.
-4. In Notepad, paste the API key you were given on the matching line (`ANTHROPIC_API_KEY=` for Claude, or set
-   `PROVIDER=sarvam` and paste it after `SARVAM_API_KEY=`), then **save (Ctrl+S) and close**.
+4. In Notepad, set `PROVIDER=` to the AI you were given a key for (`anthropic`, `gemini`, `mistral` or `sarvam`) and
+   paste the key on its line (for example `GEMINI_API_KEY=`), then **save (Ctrl+S) and close**.
    *Never share this key or paste it in Slack.*
 
 ### Every time you need emails

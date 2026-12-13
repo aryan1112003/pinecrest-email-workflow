@@ -343,12 +343,17 @@ def check_specs(flow: dict, product: Product) -> list[Issue]:
     return issues
 
 
+# Email sign-offs are not claims: "Best," / "All the best," / "Best regards," / "Best wishes".
+SIGN_OFF_RE = re.compile(r"(?im)^[ \t]*(?:all the best|best(?:\s+(?:regards|wishes))?|warm(?:est)? regards)[ \t]*[,.!]?[ \t]*$"
+                         r"|\b(?:best regards|best wishes|all the best)\b")
+
+
 def check_risky_phrases(flow: dict, product: Product, config: dict) -> list[Issue]:
     source = f"{product.name} {product.description} {' '.join(config.get('store_facts', []))}".lower()
     issues = []
     for i, e in enumerate(flow.get("emails") or [], start=1):
         for f, text in _texts(e):
-            low = re.sub(r"\s+", " ", text.lower())
+            low = re.sub(r"\s+", " ", SIGN_OFF_RE.sub(" ", text).lower())
             for phrase in config.get("risky_phrases", []):
                 p = phrase.lower()
                 pattern = (r"(?<![a-z])" if p[0].isalnum() else "") + re.escape(p) + (r"(?![a-z])" if p[-1].isalnum() else "")

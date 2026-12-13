@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Generate 3-email browse-abandonment flows with automatic QA.")
     ap.add_argument("--input", "-i", default=str(HERE / "data" / "products.csv"), help="Product CSV")
     ap.add_argument("--sku", action="append", help="Only these SKUs (repeatable)")
-    ap.add_argument("--provider", help="anthropic | sarvam | openai (default: PROVIDER in .env)")
+    ap.add_argument("--provider", help="anthropic | gemini | mistral | sarvam | openai (default: PROVIDER in .env)")
     ap.add_argument("--model", help="Override the model name")
     ap.add_argument("--config", default=str(HERE / "config.json"))
     ap.add_argument("--out", default=str(HERE / "output"), help="Folder for results")
@@ -69,7 +69,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     run_id = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    print(f"Pinecrest email flows | {len(products)} product(s) | AI: {provider.name} / {provider.model}")
+    ai_label = provider.describe() if hasattr(provider, "describe") else f"{provider.name} / {provider.model}"
+    print(f"Pinecrest email flows | {len(products)} product(s) | AI: {ai_label}")
     results = []
     for n_done, p in enumerate(products):
         r = generate_for_product(p, provider, config,
@@ -86,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
             break
 
     run_info = {
-        "run_id": run_id, "input": str(args.input), "provider": provider.name, "model": provider.model,
+        "run_id": run_id, "input": str(args.input),
+        "provider": " -> ".join(getattr(provider, "used", [])) or provider.name, "model": provider.model,
+        "provider_chain": ai_label,
         "fact_check": not args.no_fact_check, "max_fixes": args.max_fixes, "inject_errors": args.inject_errors,
         "counts": {s: sum(r["status"] == s for r in results) for s in ("PASS", "REVIEW", "FAIL", "SKIPPED", "ERROR")},
     }

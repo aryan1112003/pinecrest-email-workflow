@@ -76,10 +76,13 @@ Status per product: **PASS** (no flags), **REVIEW** (warnings only, a human read
 * **Model providers, chosen in `.env`:**
   * `anthropic` (default): Claude Sonnet 5.5 for writing and for fact-checking. Uses forced tool-use, so the JSON is always valid.
   * `openai`: any OpenAI-compatible endpoint (OpenAI, Groq, or local **Ollama** at `http://localhost:11434/v1`).
+  * `gemini`: Google Gemini `gemini-3.5-flash` (OpenAI-compatible endpoint), with optional backup keys.
+  * `mistral`: Mistral `mistral-medium-latest`.
   * `sarvam`: Sarvam AI `sarvam-105b` through its OpenAI-compatible endpoint.
+  * `FALLBACK_PROVIDERS` lists other real AIs to try when the main one is out of credit or quota. There is never a canned fallback.
   * Online only: there is no offline mode. `--inject-errors` plants known defects in a **real** AI draft to prove QA catches them.
 * **Outputs a marketer can use:** an HTML report (open in browser), Markdown to paste into Klaviyo or Shopify Email, JSON for automation, and a CSV summary.
-* **Tests:** 200 fast tests (defect matrix, fuzzing, hostile inputs, security, CLI, failure modes) plus 12 live tests against the real AI.
+* **Tests:** 221 fast tests (defect matrix, fuzzing, hostile inputs, security, CLI, failure modes) plus 12 live tests against the real AI.
 
 ## 4. Repo layout
 ```
@@ -100,7 +103,7 @@ pinecrest-email-workflow/
 ├── pinecrest_email/
 │   ├── loader.py            ← CSV read + row validation
 │   ├── prompts.py           ← writer + fact-checker prompts, JSON schema
-│   ├── providers.py         ← anthropic / sarvam / openai-compatible
+│   ├── providers.py         ← anthropic / gemini / mistral / sarvam / openai-compatible + fallback
 │   ├── generator.py         ← generate → QA → auto-fix loop
 │   ├── qa.py                ← all QA rules
 │   └── report.py            ← HTML / Markdown / CSV output
@@ -116,7 +119,7 @@ pinecrest-email-workflow/
 5. ✅ Generator with the auto-fix retry loop (the previous draft and its QA errors go back to the writer)
 6. ✅ Reports (HTML, MD, JSON, CSV)
 7. ✅ CLI and `run.bat` (double-click or drag-and-drop a CSV)
-8. ✅ Tests: 212 passing (200 fast + 12 live). Writing them found and fixed 26 real bugs:
+8. ✅ Tests: 233 passing (221 fast + 12 live). Writing them found and fixed 26 real bugs:
     - QA gaps: link spoofing, other currencies, template leftovers
     - loader bugs: shifted columns, bad prices, duplicate SKUs
     - security: path traversal, unsafe links, CSV formula injection

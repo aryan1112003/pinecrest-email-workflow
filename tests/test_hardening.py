@@ -367,6 +367,9 @@ def test_fatal_error_in_fact_checker_is_not_hidden_as_a_warning():
     (402, "Payment required", "no API credit"),
     (401, "invalid x-api-key", "rejected the API key"),
     (403, "forbidden", "rejected the API key"),
+    (400, "Please pass a valid API key", "rejected the API key"),          # how Gemini reports a bad key
+    (403, "The Gemini API free tier is not available for this project", "no API credit"),
+    (402, "You need a subscription to access this API.", "no API credit"),  # Mistral
 ])
 def test_account_errors_are_explained(status, body, expect):
     from pinecrest_email.providers import account_error

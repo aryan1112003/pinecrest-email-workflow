@@ -90,6 +90,8 @@ CASES = [
     ("waterproof upper", append(3, " FULLY WATERPROOF."), ("risky_claim", W, 3)),
     ("free shipping double space", append(3, " Free  shipping on us."), ("risky_claim", W, 3)),
     ("best-in-class", append(3, " A best-in-class stove."), ("risky_claim", W, 3)),
+    ("the best stove", append(3, " It is the best stove for the trail."), ("risky_claim", W, 3)),
+    ("best sign-off hides a claim", append(3, " Best stove we sell.\n\nBest,\nThe Pinecrest Team"), ("risky_claim", W, 3)),
     ("lifetime warranty", append(3, " Backed by a lifetime warranty."), ("risky_claim", W, 3)),
     ("fake urgency", append(3, " Only a few left!"), ("risky_claim", W, 3)),
 
@@ -132,6 +134,9 @@ def test_defect_is_caught_precisely(case_id, mutate, expected):
 
 # ---- legitimate variants that must NOT be flagged (false-positive guard) ----
 OK_VARIANTS = [
+    ("sign-off Best,", append(3, "\n\nBest,\nThe Pinecrest Team")),
+    ("sign-off All the best", append(3, "\n\nAll the best,\nThe Pinecrest Team")),
+    ("sign-off Best regards", append(2, "\n\nBest regards,\nThe Pinecrest Team")),
     ("price $49", append(1, " It is $49.")),
     ("price US$49.00", append(1, " It is US$49.00.")),
     ("price 49 USD", append(1, " It is 49 USD.")),

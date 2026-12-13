@@ -25,7 +25,7 @@ products.csv ─► validate rows ─► AI writes flow (strict JSON) ─► QA 
 pip install -r requirements.txt
 
 # 2. Add your key
-cp .env.example .env          # set PROVIDER and paste the matching key (Claude, Sarvam or any OpenAI-compatible)
+cp .env.example .env          # set PROVIDER and paste the matching key (Claude, Gemini, Mistral, Sarvam, OpenAI-compatible)
 
 # 3. Run on the brief's 5 products and open the report
 python run.py --open
@@ -48,6 +48,8 @@ report show which QA check caught each one (expected 5/5), then the real AI repa
 |---|---|
 | `python run.py --input data/new_products_example.csv` | Run on new data (includes a bad row that gets SKIPPED) |
 | `python run.py --sku PC-102 --sku PC-105` | Only some products |
+| `python run.py --provider gemini` | Use Google Gemini (`gemini-3.5-flash`, key from aistudio.google.com) |
+| `python run.py --provider mistral` | Use Mistral (`mistral-medium-latest`, needs a paid API plan) |
 | `python run.py --provider sarvam` | Use Sarvam AI (`sarvam-105b`, key from dashboard.sarvam.ai) |
 | `python run.py --provider openai --model gpt-4o-mini` | Use OpenAI instead of Claude |
 | `OPENAI_BASE_URL=http://localhost:11434/v1 python run.py --provider openai --model llama3.1` | Free, local model via Ollama |
@@ -117,6 +119,12 @@ Wrong domains in links (`pinecrest.com`, `pinecrest.step`, `pine2.example`), cha
 "pitch it without stakes" for a freestanding tent, and drafts that just copied the template's placeholder text.
 None of these reached a PASS.
 
+### Same products on Gemini (`gemini-3.5-flash`)
+All 5 brief products came out with **0 errors on the first draft**: exact specs, exact price, correct link, no
+auto-fix needed (25–93 s per product on the free tier). The only flag was the word "best" in the email sign-off
+"Best,". That was a QA false alarm, now fixed (sign-offs are ignored, "the best stove" is still flagged), and with
+it all 5 re-check as **PASS**.
+
 ## Configuration (`config.json`): no code changes needed
 * `brand_voice`: the tone of the copy.
 * `emails`: the send delay and goal of each of the 3 emails.
@@ -131,18 +139,19 @@ config.json            brand + rules            .env        provider + API key (
 pinecrest_email/
   loader.py            CSV -> validated products
   prompts.py           writer + fact-checker prompts, JSON schemas
-  providers.py         Claude (tool-use JSON) | Sarvam / OpenAI / Groq / Ollama (OpenAI-compatible)
+  providers.py         Claude (tool-use JSON) | Gemini / Mistral / Sarvam / OpenAI / Ollama (OpenAI-compatible),
+                       backup keys and the real-AI fallback chain
   defects.py           plants known defects in a real draft for the --inject-errors demo
   generator.py         write -> QA -> fact-check -> auto-fix loop
   qa.py                all deterministic QA rules
   report.py            HTML / Markdown / JSON / CSV outputs
-tests/                 212 tests: 200 fast tests + 12 live tests against the real AI (see Tests)
+tests/                 233 tests: 221 fast tests + 12 live tests against the real AI (see Tests)
 ```
 
 ## Tests
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest              # everything: 200 fast tests, then 12 live tests that call the AI in .env
+python -m pytest              # everything: 221 fast tests, then 12 live tests that call the AI in .env
 python -m pytest -m "not live"   # fast tests only (no network, ~15 s)
 python -m pytest -m live         # live tests only (~2 min, a few cents)
 ```
@@ -165,8 +174,15 @@ The CLI is designed to sit behind an automation:
 * The exit code (`0` or `1`) is a simple go/no-go signal.
 
 ## Model notes
+* **Fallbacks, real AI only.** Set `FALLBACK_PROVIDERS=mistral,sarvam` in `.env` and the run moves to the next
+  provider when the current one can't be used at all: key refused, no credit, or quota used up. A provider can
+  also have backup keys (`GEMINI_API_KEY_BACKUP=key2,key3`), tried before moving on. The log says each switch,
+  and `run.json` records which AI wrote the copy. There is **never** a canned or template fallback: if every AI
+  fails, the product is marked ERROR. Temporary errors (server 500, a slow reply) don't trigger a switch.
+* **Gemini** (`gemini-3.5-flash`) gave the cleanest copy in testing: exact specs, price and link on the first draft.
+  Thinking is turned off (`GEMINI_REASONING_EFFORT=none`) for speed. Even so, the free tier can take 1–2 minutes per call.
 * **Claude** uses forced tool-use, so its JSON always matches the schema.
-* **OpenAI-compatible models (Sarvam, Ollama…)** are shown a filled-in example of the output shape instead of a raw
+* **OpenAI-compatible models (Gemini, Mistral, Sarvam, Ollama…)** are shown a filled-in example of the output shape instead of a raw
   JSON Schema (smaller models tend to copy a schema back). Replies that aren't valid JSON or are missing keys are
   retried up to 3 times. JSON mode and temperature 0 are used: on `sarvam-105b`, errors per product went from 0–1 at
   temperature 0 to as many as 15 at 0.6. Override with `TEMPERATURE` or `MAX_OUTPUT_TOKENS` in `.env`.
