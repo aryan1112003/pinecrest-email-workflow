@@ -33,7 +33,7 @@ products.csv ──► 1. Load & validate rows ──► 2. Generate flow (LLM, 
                                                  e. Risky words: discounts, warranties, "waterproof", "best"…
                                                  f. LLM fact-check: each product claim vs. description
                                                          │
-                                         FAIL? ──► 4. Auto-fix: regenerate once with the QA errors as feedback
+                                         FAIL? ──► 4. Auto-fix: up to 2 rewrites with the QA errors as feedback; keep the best draft
                                                          │
                                                          ▼
                                               5. Outputs per product + one HTML report

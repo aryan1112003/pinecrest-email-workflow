@@ -1,9 +1,8 @@
 # SOP: Writing browse-abandonment emails with the Pinecrest email tool
 
-**What it does:** You give it a spreadsheet of products. For each product it writes the 3 "you looked at this"
-emails (3 subject lines, preview text and body for each) and checks them for wrong prices, wrong or missing links
-and made-up claims. **Time:** about 2 minutes to run, then about 10 minutes of reading per product.
-**Who to ask:** the AI & Automation Specialist.
+**What it does:** For each product in a spreadsheet it writes the 3 "you looked at this" emails (3 subject lines,
+preview text and body each) and checks them for wrong prices, wrong or missing links and made-up claims.
+**Time:** ~2 min to run, ~10 min reading per product. **Who to ask:** the AI & Automation Specialist.
 
 ---
 
@@ -43,12 +42,10 @@ and made-up claims. **Time:** about 2 minutes to run, then about 10 minutes of r
    Send yourself a test email before turning the flow on.
 
 ### Where things are
-* Results: `output/<date and time of run>/`. Each run has its own folder, so nothing is overwritten.
-* Change the tone, send times or allowed offers (e.g. a real free-shipping policy): ask the specialist to update
-  `config.json`. Don't edit the code files.
+* Results: `output/<date and time of run>/`, a new folder per run. To change tone, send times or allowed offers,
+  ask the specialist to update `config.json`. Don't edit the code files.
 
 ### If something goes wrong
 * *"Python is not installed"*: redo setup step 1 and make sure "Add to PATH" is ticked.
 * *"CSV is missing column(s)"*: a heading was renamed. Restore the 5 headings exactly.
-* Same product keeps FAILing: read the red notes. Usually the description is too thin or has a typo. Fix the row
-  and run again.
+* Same product keeps FAILing: read the red notes. Usually the description is thin or has a typo. Fix it, run again.
