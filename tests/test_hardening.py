@@ -411,3 +411,29 @@ def test_fact_check_quote_found_in_two_emails_is_not_guessed():
     finding = {"findings": [{"email": None, "quote": "fully waterproof", "verdict": "unsupported", "reason": "r"}]}
     issues = generate_for_product(STOVE, Scripted([f], fact_check=finding), CONFIG, max_fixes=0, log=quiet)["issues"]
     assert [i.email for i in issues if i.check == "fact_check"] == [None]
+
+
+# =============================================================== report display details (found in a browser check)
+
+@pytest.mark.parametrize("url,clickable", [
+    ("https://pinecrest.example/tarn-mug", True),
+    ("http://pinecrest.example/tarn-mug", True),
+    ("https://pinecrest.example:24.0/tarn-mug", False),   # price pasted in as a port (seen from sarvam-105b)
+    ("https://pinecrest.example:99999/x", False),
+    ("https://pinecrest.example/a b", False),
+    ("https:///no-host", False),
+    ("javascript:alert(1)", False),
+    ("", False),
+])
+def test_only_well_formed_links_are_clickable(url, clickable):
+    assert (report._safe_href(url) is not None) is clickable
+
+
+@pytest.mark.parametrize("info,label", [
+    ({"provider": "sarvam/sarvam-105b", "model": "sarvam-105b"}, "sarvam/sarvam-105b"),
+    ({"provider": "gemini/gemini-3.5-flash -> sarvam/sarvam-105b", "model": "sarvam-105b"},
+     "gemini/gemini-3.5-flash -> sarvam/sarvam-105b"),
+    ({"provider": "gemini", "model": "gemini-3.5-flash"}, "gemini / gemini-3.5-flash"),
+])
+def test_report_header_names_the_model_once(info, label):
+    assert report.ai_label(info) == label

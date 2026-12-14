@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import csv
-import re
 import html
 import json
+import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .qa import ERROR
 
@@ -29,7 +30,22 @@ def safe_dirname(sku: str) -> str:
 
 
 def _safe_href(url: str) -> str | None:
-    return url if re.match(r"^https?://", url or "", re.I) else None
+    """Only well-formed http(s) links are made clickable; javascript:, data: and garbled links
+    (e.g. a price pasted in as a port, "pinecrest.example:24.0") are shown as plain text."""
+    if not re.match(r"^https?://", url or "", re.I):
+        return None
+    try:
+        parts = urlparse(url)
+        parts.port  # raises ValueError for a non-numeric or out-of-range port
+    except ValueError:
+        return None
+    return url if parts.hostname and not re.search(r"\s", url) else None
+
+
+def ai_label(run_info: dict) -> str:
+    """'gemini/gemini-3.5-flash' already names the model; only add it when the provider label lacks one."""
+    provider, model = str(run_info.get("provider", "")), str(run_info.get("model", ""))
+    return provider if "/" in provider or not model else f"{provider} / {model}"
 
 
 def _csv_cell(v) -> object:
@@ -188,7 +204,7 @@ def report_html(results: list[dict], run_info: dict) -> str:
 <title>Pinecrest browse-abandonment flows - {esc(run_info['run_id'])}</title><style>{CSS}</style></head>
 <body>
 <header><h1>Pinecrest Outdoor · Browse-abandonment flows</h1>
-<p>Run {esc(run_info['run_id'])} · input: {esc(run_info['input'])} · AI: {esc(run_info['provider'])} / {esc(run_info['model'])}
+<p>Run {esc(run_info['run_id'])} · input: {esc(run_info['input'])} · AI: {esc(ai_label(run_info))}
  · fact-check: {'on' if run_info['fact_check'] else 'off'}</p></header>
 <main>
 <table><tr><th>SKU</th><th>Product</th><th>QA</th><th>Errors</th><th>Warnings</th><th>Drafts</th><th>What to do</th></tr>

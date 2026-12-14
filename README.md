@@ -145,14 +145,14 @@ pinecrest_email/
   generator.py         write -> QA -> fact-check -> auto-fix loop
   qa.py                all deterministic QA rules
   report.py            HTML / Markdown / JSON / CSV outputs
-tests/                 245 tests: 233 fast tests + 12 live tests against the real AI (see Tests)
+tests/                 276 tests: 263 fast tests + 13 live tests against the real AI (see Tests)
 ```
 
 ## Tests
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest              # everything: 233 fast tests, then 12 live tests that call the AI in .env
-python -m pytest -m "not live"   # fast tests only (no network, ~15 s)
+python -m pytest              # everything: 263 fast tests, then 13 live tests that call the AI in .env
+python -m pytest -m "not live"   # fast tests only (no internet needed, ~3 min)
 python -m pytest -m live         # live tests only (~2 min, a few cents)
 ```
 Live tests are skipped, and listed as skipped, when `.env` has no key. If the key is valid but the account has no credit (or the key is wrong), the run stops after the first call with a clear message instead of failing every product.
@@ -161,8 +161,9 @@ Live tests are skipped, and listed as skipped, when `.env` has no key. If the ke
 |---|---|
 | `test_defect_matrix.py` | **60 planted defects**, one per case: wrong or spoofed links (`pinecrest.example.evil.com`, `user@host`, homoglyph, `http://`, `javascript:`, bare domains), prices in every format (`USD 45`, `45$`, `€45`, `$ 39`), rounded, converted or negative specs, template leftovers (`{% %}`, `<name>`, `{{ FIRST_NAME }}`). Each must be caught by the right check, at the right severity, in the right email, with no unrelated check firing. 17 legitimate variants (UTM links, `$49`, `3.10 oz`, `1 liter`…) must **not** be flagged. |
 | `test_hardening.py` | **Property-based fuzzing** (Hypothesis, 300 random cases each): no model output can crash QA; every non-matching price is caught; the real price in any format never is; HTML is always escaped. **Hostile files**: unquoted commas, BOM, ANSI encoding, `1e3`/`NaN`/`49.999` prices, duplicate SKUs, `http://`, spoofed product URLs. **Security**: a SKU like `../../x` can't write outside the output folder; `javascript:` links are never rendered as clickable; `summary.csv` is safe from spreadsheet formula injection. **CLI contract**: exit codes 0/1/2 and outputs. **Failure modes**: network errors mid-run, fact-checker outage, garbage AI output. |
+| `test_e2e.py` | **The real program, black-box.** Each test copies the project into a fresh folder (no `.env`, a path with spaces and accents), starts `python run.py` as its own process and points it at a local stand-in AI server that speaks the same HTTP API as Gemini, Mistral and Sarvam. Covers: the brief's acceptance criteria checked on the written files (3 emails × 3 subject lines, preview, body, button to the product, QA verdict, report); what goes over the wire (key, JSON mode, temperature 0); a lying AI caught and repaired by the auto-fix; an AI that keeps lying is blocked with exit code 1; garbage replies never become a PASS; server errors retried; backup key and full fallback chain over real HTTP; no credit stops after one product but still writes the report; fresh install without `.env`; an Excel (ANSI) file with an accented name and a bad row; three people running at the same moment; same input gives the same verdicts; a 60-product catalogue; the HTML report is well-formed, opens offline and escapes hostile product text. |
 | `test_qa.py`, `test_providers.py` | Unit tests for each rule, the loader, provider parsing and retries, best-draft selection. |
-| `test_live.py` | **Real AI.** Output contract, all 7 valid products end to end, an **independent oracle** (written without `qa.py`) re-checks every draft QA let through, the real fact-checker catches planted false claims and doesn't flag faithful copy, planted defects in a real draft are caught and repaired, and a bad key fails fast. |
+| `test_live.py` | **Real AI.** Output contract, all 7 valid products end to end, an **independent oracle** (written without `qa.py`) re-checks every draft QA let through, the real fact-checker catches planted false claims and doesn't flag faithful copy, planted defects in a real draft are caught and repaired, a bad key fails fast, and `python run.py` runs start to finish on the real AI with the exit code, console summary and every output file agreeing. |
 
 Fast tests use a scripted fake model that lives only in `tests/fakes.py`; it is not part of the shipped workflow.
 

@@ -82,7 +82,7 @@ Status per product: **PASS** (no flags), **REVIEW** (warnings only, a human read
   * `FALLBACK_PROVIDERS` lists other real AIs to try when the main one is out of credit or quota. There is never a canned fallback.
   * Online only: there is no offline mode. `--inject-errors` plants known defects in a **real** AI draft to prove QA catches them.
 * **Outputs a marketer can use:** an HTML report (open in browser), Markdown to paste into Klaviyo or Shopify Email, JSON for automation, and a CSV summary.
-* **Tests:** 233 fast tests (defect matrix, fuzzing, hostile inputs, security, CLI, failure modes) plus 12 live tests against the real AI.
+* **Tests:** 263 fast tests (defect matrix, fuzzing, hostile inputs, security, black-box end-to-end runs of the real program, failure modes) plus 13 live tests against the real AI.
 
 ## 4. Repo layout
 ```
@@ -119,10 +119,11 @@ pinecrest-email-workflow/
 5. ✅ Generator with the auto-fix retry loop (the previous draft and its QA errors go back to the writer)
 6. ✅ Reports (HTML, MD, JSON, CSV)
 7. ✅ CLI and `run.bat` (double-click or drag-and-drop a CSV)
-8. ✅ Tests: 245 passing (233 fast + 12 live). Writing them found and fixed 26 real bugs:
+8. ✅ Tests: 276 passing (263 fast + 13 live). Writing them found and fixed 29 real bugs:
     - QA gaps: link spoofing, other currencies, template leftovers
     - loader bugs: shifted columns, bad prices, duplicate SKUs
     - security: path traversal, unsafe links, CSV formula injection
+    - end-to-end and browser checks: two runs started in the same second could share one output folder; garbled links like `pinecrest.example:24.0` were clickable in the report; the report header named the model twice
 9. ✅ Docs: README, SOP, ANSWERS, RECORDING_SCRIPT
 10. ✅ Real run with Sarvam `sarvam-105b`: brief data, then new data. Tuned from the results:
     - placeholder-copy check

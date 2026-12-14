@@ -24,6 +24,20 @@ from pinecrest_email.providers import ProviderError, get_provider  # noqa: E402
 from pinecrest_email.report import write_outputs  # noqa: E402
 
 
+def new_run_dir(base: Path, run_id: str) -> Path:
+    """Claim a fresh folder for this run. mkdir is atomic, so two runs started in the same second
+    (two teammates, or a scheduler) each get their own folder instead of writing into one."""
+    base.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while True:
+        out_dir = base / (run_id if n == 1 else f"{run_id}_{n}")
+        try:
+            out_dir.mkdir()
+            return out_dir
+        except FileExistsError:
+            n += 1
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -93,11 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         "fact_check": not args.no_fact_check, "max_fixes": args.max_fixes, "inject_errors": args.inject_errors,
         "counts": {s: sum(r["status"] == s for r in results) for s in ("PASS", "REVIEW", "FAIL", "SKIPPED", "ERROR")},
     }
-    out_dir = Path(args.out) / run_id
-    n = 2
-    while out_dir.exists():  # two runs in the same second
-        out_dir = Path(args.out) / f"{run_id}_{n}"
-        n += 1
+    out_dir = new_run_dir(Path(args.out), run_id)
     report = write_outputs(results, run_info, out_dir)
 
     c = run_info["counts"]
