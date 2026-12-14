@@ -9,7 +9,7 @@ preview text and body each) and checks them for wrong prices, wrong or missing l
 ### One-time setup (10 minutes, do once per computer)
 1. Install **Python** from python.org. During the install, **tick "Add Python to PATH"**.
 2. Get the `pinecrest-email-workflow` folder (download ZIP from GitHub → right-click → *Extract All*).
-3. Double-click **`run.bat`**. The first time, it creates a settings file and opens it in Notepad.
+3. Double-click **`start_ui.bat`**. The first time, it creates a settings file and opens it in Notepad.
 4. In Notepad, set `PROVIDER=` to the AI you were given a key for (`anthropic`, `gemini`, `mistral` or `sarvam`) and
    paste the key on its line (for example `GEMINI_API_KEY=`), then **save (Ctrl+S) and close**.
    *Never share this key or paste it in Slack.*
@@ -20,9 +20,11 @@ preview text and body each) and checks them for wrong prices, wrong or missing l
    * The price is a plain number, e.g. `49.00`. The URL is the full product page link.
    * **The description is the only source of facts.** If it isn't in the description, the emails can't say it.
    * Save as **CSV** (Excel: *File → Save As → CSV UTF-8*).
-2. **Run it.** Double-click **`run.bat`**. To use a different file, drag that CSV onto `run.bat`.
-   A black window shows progress, and when it finishes the **report opens in your browser**.
-3. **Read the summary table at the top of the report.**
+2. **Run it.** Double-click **`start_ui.bat`**. The app opens in your browser (keep the black window open).
+   Click a file under **1. Choose the products**, or drop your CSV there. Untick any product you don't want, then
+   click **Write emails**. Progress shows live; when it finishes, the results appear with an **Open full report** button.
+   *(No browser needed? Double-click `run.bat`, or drag a CSV onto it: the report opens when done.)*
+3. **Read the results table, then the full report.**
 
 | Status | What it means | What you do |
 |---|---|---|

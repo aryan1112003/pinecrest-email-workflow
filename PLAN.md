@@ -118,7 +118,7 @@ pinecrest-email-workflow/
 4. ✅ Prompts and providers (Anthropic, Sarvam, OpenAI-compatible)
 5. ✅ Generator with the auto-fix retry loop (the previous draft and its QA errors go back to the writer)
 6. ✅ Reports (HTML, MD, JSON, CSV)
-7. ✅ CLI and `run.bat` (double-click or drag-and-drop a CSV)
+7. ✅ CLI and `run.bat` (double-click or drag-and-drop a CSV), plus a local web app (`start_ui.bat`): choose or drop a CSV, tick products, run, live progress, results and past runs
 8. ✅ Tests: 276 passing (263 fast + 13 live). Writing them found and fixed 29 real bugs:
     - QA gaps: link spoofing, other currencies, template leftovers
     - loader bugs: shifted columns, bad prices, duplicate SKUs

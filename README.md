@@ -33,6 +33,19 @@ python run.py --open
 
 On Windows you can **double-click `run.bat`** instead, or **drag any CSV onto `run.bat`**.
 
+### Web app (for non-technical teammates)
+```bash
+python app.py                 # or double-click start_ui.bat; opens http://127.0.0.1:8765
+```
+A one-page app in the browser: pick a file from `data/` or drop in a CSV, see every row checked before anything runs
+(rows with a missing price or bad link are shown in red and can't be ticked), tick the products, click **Write emails**,
+watch live progress, then see PASS / REVIEW / FAIL per product with **Open full report**, `flow.md` for Klaviyo and
+`summary.csv`. Past runs are listed for reopening. It uses only the Python standard library and runs the same `run.py`
+as the command line, so the results are identical.
+Safety: it listens on this computer only (127.0.0.1), never shows API keys, refuses other host names (DNS rebinding),
+needs a custom header on every write (so another website can't start a run and spend your AI credit), only reads
+product files from `data/` or its own uploads, and serves the report with a no-scripts Content-Security-Policy.
+
 The workflow is **online only**: every run uses a real AI model (there is no offline or template mode).
 
 ### Prove the QA works on real output
@@ -135,6 +148,7 @@ it all 5 re-check as **PASS**.
 ## Project layout
 ```
 run.py                 CLI entry point          run.bat     Windows double-click / drag-and-drop
+app.py, ui/index.html  local web app            start_ui.bat  double-click to open the web app
 config.json            brand + rules            .env        provider + API key (not committed)
 pinecrest_email/
   loader.py            CSV -> validated products
@@ -145,13 +159,13 @@ pinecrest_email/
   generator.py         write -> QA -> fact-check -> auto-fix loop
   qa.py                all deterministic QA rules
   report.py            HTML / Markdown / JSON / CSV outputs
-tests/                 276 tests: 263 fast tests + 13 live tests against the real AI (see Tests)
+tests/                 297 tests: 284 fast tests + 13 live tests against the real AI (see Tests)
 ```
 
 ## Tests
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest              # everything: 263 fast tests, then 13 live tests that call the AI in .env
+python -m pytest              # everything: 284 fast tests, then 13 live tests that call the AI in .env
 python -m pytest -m "not live"   # fast tests only (no internet needed, ~3 min)
 python -m pytest -m live         # live tests only (~2 min, a few cents)
 ```
@@ -162,6 +176,7 @@ Live tests are skipped, and listed as skipped, when `.env` has no key. If the ke
 | `test_defect_matrix.py` | **60 planted defects**, one per case: wrong or spoofed links (`pinecrest.example.evil.com`, `user@host`, homoglyph, `http://`, `javascript:`, bare domains), prices in every format (`USD 45`, `45$`, `€45`, `$ 39`), rounded, converted or negative specs, template leftovers (`{% %}`, `<name>`, `{{ FIRST_NAME }}`). Each must be caught by the right check, at the right severity, in the right email, with no unrelated check firing. 17 legitimate variants (UTM links, `$49`, `3.10 oz`, `1 liter`…) must **not** be flagged. |
 | `test_hardening.py` | **Property-based fuzzing** (Hypothesis, 300 random cases each): no model output can crash QA; every non-matching price is caught; the real price in any format never is; HTML is always escaped. **Hostile files**: unquoted commas, BOM, ANSI encoding, `1e3`/`NaN`/`49.999` prices, duplicate SKUs, `http://`, spoofed product URLs. **Security**: a SKU like `../../x` can't write outside the output folder; `javascript:` links are never rendered as clickable; `summary.csv` is safe from spreadsheet formula injection. **CLI contract**: exit codes 0/1/2 and outputs. **Failure modes**: network errors mid-run, fact-checker outage, garbage AI output. |
 | `test_e2e.py` | **The real program, black-box.** Each test copies the project into a fresh folder (no `.env`, a path with spaces and accents), starts `python run.py` as its own process and points it at a local stand-in AI server that speaks the same HTTP API as Gemini, Mistral and Sarvam. Covers: the brief's acceptance criteria checked on the written files (3 emails × 3 subject lines, preview, body, button to the product, QA verdict, report); what goes over the wire (key, JSON mode, temperature 0); a lying AI caught and repaired by the auto-fix; an AI that keeps lying is blocked with exit code 1; garbage replies never become a PASS; server errors retried; backup key and full fallback chain over real HTTP; no credit stops after one product but still writes the report; fresh install without `.env`; an Excel (ANSI) file with an accented name and a bad row; three people running at the same moment; same input gives the same verdicts; a 60-product catalogue; the HTML report is well-formed, opens offline and escapes hostile product text. |
+| `test_ui.py` | **The web app over HTTP**, as the page uses it: settings never reveal keys; sample files and previews; uploads (accents, wrong columns, empty, too big); security (missing app header, foreign host names, path traversal to `run.py`/`.env`, runs pointed at arbitrary files); a full run started from the UI with live progress, results, report with no-scripts CSP, `flow.md` and `summary.csv` download; one run at a time; a reloaded page re-attaches to the running job; a missing key is shown, not hidden. |
 | `test_qa.py`, `test_providers.py` | Unit tests for each rule, the loader, provider parsing and retries, best-draft selection. |
 | `test_live.py` | **Real AI.** Output contract, all 7 valid products end to end, an **independent oracle** (written without `qa.py`) re-checks every draft QA let through, the real fact-checker catches planted false claims and doesn't flag faithful copy, planted defects in a real draft are caught and repaired, a bad key fails fast, and `python run.py` runs start to finish on the real AI with the exit code, console summary and every output file agreeing. |
 

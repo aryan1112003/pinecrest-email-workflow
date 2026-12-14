@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pinecrest · Email flow builder</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f1ea;color:#1f2328;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.5}
+header{background:#1e3a2f;color:#fff;padding:18px 32px;display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+header h1{margin:0;font-size:22px;flex:1}
+.ai{font-size:13px;background:rgba(255,255,255,.1);border-radius:20px;padding:5px 14px}
+.ai b{font-weight:600}
+main{max-width:1100px;margin:0 auto;padding:24px 32px 60px}
+.card{background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:22px 26px;margin-bottom:22px}
+h2{margin:0 0 4px;font-size:19px} .hint{color:#57606a;font-size:14px;margin:0 0 14px}
+.step{display:inline-flex;width:28px;height:28px;border-radius:50%;background:#1e3a2f;color:#fff;font-size:14px;
+  align-items:center;justify-content:center;margin-right:10px;font-weight:700;vertical-align:2px}
+button,.btn{font:inherit;border:1px solid #d0d7de;background:#fff;border-radius:8px;padding:8px 16px;cursor:pointer;
+  color:#1f2328;text-decoration:none;display:inline-block;font-size:14px}
+button:hover,.btn:hover{background:#f6f8fa}
+button.primary{background:#1e3a2f;color:#fff;border-color:#1e3a2f;font-weight:600;padding:11px 24px;font-size:15px}
+button.primary:hover{background:#2a5040}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.sel{border-color:#1e3a2f;box-shadow:inset 0 0 0 1px #1e3a2f;background:#eef5f0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#drop{border:2px dashed #c9c2b2;border-radius:10px;padding:18px;text-align:center;color:#57606a;cursor:pointer;margin-top:14px;font-size:14px}
+#drop.over{border-color:#1a7f37;background:#eef5f0;color:#1a7f37}
+table{border-collapse:collapse;width:100%;margin-top:14px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #eee;font-size:14px;vertical-align:top}
+th{background:#faf8f3;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#57606a}
+td.desc{color:#57606a;max-width:380px}
+td:nth-child(2),td:nth-child(4){white-space:nowrap}
+.err{color:#cf222e;font-size:13px} .okc{color:#1a7f37;font-size:13px;font-weight:600}
+tr.bad td{background:#fff8f8}
+.badge{display:inline-block;padding:2px 10px;border-radius:12px;color:#fff;font-weight:600;font-size:12px}
+.PASS{background:#1a7f37}.REVIEW{background:#9a6700}.FAIL{background:#cf222e}.SKIPPED{background:#6e7781}.ERROR{background:#cf222e}
+#log{background:#14201a;color:#d7e6dc;font:13px/1.5 Consolas,"Cascadia Mono",monospace;border-radius:8px;padding:12px 14px;
+  height:220px;overflow:auto;white-space:pre-wrap;margin-top:12px}
+.status{display:flex;align-items:center;gap:10px;font-weight:600}
+.spin{width:18px;height:18px;border:3px solid #cfe3d7;border-top-color:#1a7f37;border-radius:50%;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.legend{font-size:13px;color:#57606a;margin-top:12px} .legend span{margin-right:14px}
+.notice{background:#fff8c5;border-left:4px solid #bf8700;padding:10px 14px;border-radius:6px;font-size:14px;margin-top:12px}
+.notice.red{background:#ffebe9;border-left-color:#cf222e}
+.runs li{list-style:none;padding:8px 0;border-bottom:1px solid #eee;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:14px}
+.runs{padding:0;margin:0}
+.muted{color:#57606a;font-size:13px}
+label.tog{display:flex;gap:8px;align-items:center;font-size:14px;margin:6px 0 16px}
+[hidden]{display:none!important}
+</style></head>
+<body>
+<header>
+  <h1>Pinecrest Outdoor · Email flow builder</h1>
+  <div class="ai" id="ai">Checking AI settings…</div>
+</header>
+<main>
+  <div class="notice red" id="setup" hidden></div>
+
+  <section class="card">
+    <h2><span class="step">1</span>Choose the products</h2>
+    <p class="hint">Use a file from the <code>data</code> folder, or drop in your own CSV with the columns
+      SKU, Name, Price (USD), Description, URL.</p>
+    <div class="row" id="samples"></div>
+    <div id="drop" tabindex="0" role="button">Drop a CSV file here, or click to choose one<input type="file" id="file" accept=".csv,text/csv" hidden></div>
+    <div class="notice red" id="fileErr" hidden></div>
+    <div id="preview" hidden>
+      <div class="row" style="margin-top:14px"><b id="fileName"></b><span class="muted" id="fileStats"></span>
+        <span style="flex:1"></span><button id="all">Select all ready</button><button id="none">Clear</button></div>
+      <table><thead><tr><th></th><th>SKU</th><th>Name</th><th>Price</th><th>Description</th><th>Check</th></tr></thead>
+        <tbody id="rows"></tbody></table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">2</span>Write the emails</h2>
+    <p class="hint">For each product: 3 emails, each with 3 subject lines, preview text, body and a button, then automatic QA.</p>
+    <label class="tog"><input type="checkbox" id="fact" checked> AI fact-check every claim (recommended)</label>
+    <button class="primary" id="run" disabled>Choose products first</button>
+  </section>
+
+  <section class="card" id="progress" hidden>
+    <h2><span class="step">3</span>Progress</h2>
+    <div class="status" id="state"></div>
+    <div id="log" aria-live="polite"></div>
+  </section>
+
+  <section class="card" id="results" hidden>
+    <h2>Results <span class="muted" id="resMeta"></span></h2>
+    <div class="row" style="margin-top:10px">
+      <a class="btn" id="openReport" target="_blank" rel="noopener"><b>Open full report</b></a>
+      <a class="btn" id="dlCsv">Download summary.csv</a></div>
+    <table><thead><tr><th>SKU</th><th>Product</th><th>QA</th><th>Errors</th><th>Warnings</th><th>Copy for Klaviyo</th></tr></thead>
+      <tbody id="resRows"></tbody></table>
+    <div class="legend"><span><span class="badge PASS">PASS</span> ready</span><span><span class="badge REVIEW">REVIEW</span> read the yellow notes</span>
+      <span><span class="badge FAIL">FAIL</span> do not send</span><span><span class="badge SKIPPED">SKIPPED</span> fix the spreadsheet row</span></div>
+    <p class="muted">Always do the 2-minute human check from the SOP: click the link, compare the price with the live page, read each claim.</p>
+  </section>
+
+  <section class="card">
+    <h2>Past runs</h2>
+    <ul class="runs" id="runs"><li class="muted">None yet.</li></ul>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props);
+  kids.forEach(k => e.append(k)); return e; };
+const badge = s => el('span', {className: 'badge ' + s, textContent: s});
+let current = null, busy = false;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({error: 'Unexpected reply from the app'}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+const post = (path, body, headers = {}) => api(path, {method: 'POST', body, headers: {'X-Pinecrest': '1', ...headers}});
+
+async function loadConfig() {
+  const c = await api('/api/config');
+  const ai = $('ai'); ai.textContent = '';
+  ai.append('AI: ');
+  c.chain.forEach((p, i) => {
+    if (i) ai.append(' → ');
+    ai.append(el('b', {textContent: p.name}), p.key_set ? ' ✓' : ' (no key)');
+  });
+  const usable = c.chain.some(p => p.key_set && p.known);
+  $('setup').hidden = usable;
+  $('setup').textContent = usable ? '' : (c.env_file
+    ? 'No AI key found. Open the .env file in Notepad, paste your key on the line for your AI (for example GEMINI_API_KEY=), save, then reload this page.'
+    : 'Setup needed: copy .env.example to .env, paste your AI key into it (see SOP step 4), then reload this page.');
+  busy = c.busy;
+  if (c.job) {  // a run is already going (page reloaded or opened twice): show its progress
+    $('progress').hidden = false; $('results').hidden = true; follow(c.job);
+  }
+}
+
+async function loadSamples() {
+  const list = await api('/api/samples');
+  $('samples').textContent = '';
+  list.forEach(f => {
+    const b = el('button', {textContent: '📄 ' + f.label,
+      onclick: () => choose(() => api('/api/preview/' + encodeURIComponent(f.id)), f.id)});
+    b.dataset.id = f.id;
+    $('samples').append(b);
+  });
+}
+
+async function choose(fetcher, id) {
+  $('fileErr').hidden = true;
+  document.querySelectorAll('#samples button').forEach(b => b.classList.toggle('sel', b.dataset.id === id));
+  try { show(await fetcher()); }
+  catch (e) { current = null; $('preview').hidden = true; $('fileErr').hidden = false;
+    $('fileErr').textContent = 'This file can\'t be used: ' + e.message; updateRun(); }
+}
+
+function show(data) {
+  current = data;
+  $('preview').hidden = false;
+  $('fileName').textContent = data.file;
+  const ok = data.products.filter(p => p.ok).length;
+  $('fileStats').textContent = ` · ${data.products.length} rows · ${ok} ready` +
+    (ok < data.products.length ? ` · ${data.products.length - ok} need fixing (they will be skipped)` : '');
+  const tb = $('rows'); tb.textContent = '';
+  data.products.forEach(p => {
+    const cb = el('input', {type: 'checkbox', checked: p.ok, disabled: !p.ok, value: p.sku, onchange: updateRun});
+    cb.setAttribute('aria-label', 'Include ' + p.sku);
+    tb.append(el('tr', {className: p.ok ? '' : 'bad'}, el('td', {}, cb), el('td', {textContent: p.sku}),
+      el('td', {textContent: p.name}), el('td', {textContent: p.price ? '$' + p.price : '—'}),
+      el('td', {className: 'desc', textContent: p.description}),
+      el('td', {}, p.ok ? el('span', {className: 'okc', textContent: '✓ Ready'})
+                        : el('span', {className: 'err', textContent: p.errors.join('; ')}))));
+  });
+  updateRun();
+}
+
+const ticked = () => [...document.querySelectorAll('#rows input:checked')].map(c => c.value);
+function updateRun() {
+  const n = current ? ticked().length : 0, b = $('run');
+  b.disabled = busy || !n;
+  b.textContent = busy ? 'A run is in progress…' : !current ? 'Choose products first'
+    : n ? `Write emails for ${n} product${n > 1 ? 's' : ''}` : 'Tick at least one product';
+}
+$('all').onclick = () => { document.querySelectorAll('#rows input:not(:disabled)').forEach(c => c.checked = true); updateRun(); };
+$('none').onclick = () => { document.querySelectorAll('#rows input').forEach(c => c.checked = false); updateRun(); };
+
+// drag & drop / file picker
+const drop = $('drop');
+drop.onclick = () => $('file').click();
+drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } };
+$('file').onchange = () => $('file').files[0] && upload($('file').files[0]);
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]));
+function upload(file) {
+  choose(() => post('/api/upload', file, {'X-Filename': encodeURIComponent(file.name), 'Content-Type': 'text/csv'}), null);
+}
+
+// run
+$('run').onclick = async () => {
+  if (!current) return;
+  try {
+    const {job} = await post('/api/run', JSON.stringify({file: current.file, skus: ticked(), fact_check: $('fact').checked}),
+                             {'Content-Type': 'application/json'});
+    busy = true; updateRun();
+    $('progress').hidden = false; $('results').hidden = true; $('log').textContent = '';
+    $('progress').scrollIntoView({behavior: 'smooth'});
+    follow(job);
+  } catch (e) { alert(e.message); }
+};
+
+async function follow(id) {
+  let started = null;
+  const tick = async () => {
+    let j; try { j = await api('/api/job/' + id); } catch (e) { return setTimeout(tick, 1500); }
+    const log = $('log'), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 5;
+    log.textContent = j.log.join('\n');
+    if (atEnd) log.scrollTop = log.scrollHeight;
+    const st = $('state'); st.textContent = '';
+    if (j.state === 'running') {
+      started = started || j.started * 1000;
+      st.append(el('span', {className: 'spin'}), `Writing and checking emails… ${Math.round((Date.now() - started) / 1000)}s`);
+      return setTimeout(tick, 1000);
+    }
+    busy = false; updateRun();
+    if (j.run_id) {
+      st.append(j.exit_code === 0 ? '✓ Finished. Everything passed or only needs a quick review.'
+                                  : '⚠ Finished. Some products need attention: see the red notes.');
+      showRun(j.run_id); loadRuns();
+    } else {
+      st.append('✗ The run could not start. See the messages above.');
+    }
+  };
+  tick();
+}
+
+async function showRun(runId) {
+  const r = await api('/api/run/' + encodeURIComponent(runId));
+  $('results').hidden = false;
+  const c = r.info.counts || {};
+  $('resMeta').textContent = ` · ${runId} · AI: ${r.info.provider} · ` +
+    ['PASS', 'REVIEW', 'FAIL', 'SKIPPED', 'ERROR'].filter(s => c[s]).map(s => `${c[s]} ${s}`).join(', ');
+  $('openReport').href = `/runs/${runId}/report.html`;
+  $('dlCsv').href = `/runs/${runId}/summary.csv?download=1`;
+  const tb = $('resRows'); tb.textContent = '';
+  r.rows.forEach(row => {
+    const has = ['PASS', 'REVIEW', 'FAIL'].includes(row['QA status']);
+    tb.append(el('tr', {}, el('td', {textContent: row.SKU}), el('td', {textContent: row.Name}),
+      el('td', {}, badge(row['QA status'])), el('td', {textContent: row.Errors}), el('td', {textContent: row.Warnings}),
+      el('td', {}, has ? el('a', {className: 'btn', textContent: 'flow.md', target: '_blank', rel: 'noopener',
+        href: `/runs/${runId}/${encodeURIComponent(row.SKU)}/flow.md`}) : el('span', {className: 'muted', textContent: '—'}))));
+  });
+  $('results').scrollIntoView({behavior: 'smooth'});
+}
+
+async function loadRuns() {
+  const runs = await api('/api/runs'), ul = $('runs');
+  ul.textContent = '';
+  if (!runs.length) return ul.append(el('li', {className: 'muted', textContent: 'None yet.'}));
+  runs.forEach(r => {
+    const li = el('li', {}, el('b', {textContent: r.run_id}), el('span', {className: 'muted', textContent: r.input + ' · ' + r.provider}));
+    ['PASS', 'REVIEW', 'FAIL', 'SKIPPED', 'ERROR'].forEach(s => r.counts[s] && li.append(el('span', {}, badge(s), ' ' + r.counts[s])));
+    li.append(el('span', {style: 'flex:1'}), el('button', {textContent: 'View', onclick: () => showRun(r.run_id)}));
+    ul.append(li);
+  });
+}
+
+loadConfig().then(updateRun); loadSamples(); loadRuns();
+</script>
+</body></html>
